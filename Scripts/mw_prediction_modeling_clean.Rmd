@@ -38,7 +38,7 @@ options(brms.backend = "cmdstanr")
 
 # data
 ```{r}
-mw_hg <- read_csv(file.path("G:",
+mw_hg <- read_csv(file.path("D:",
                             "Shared drives",
                             "Hansen Lab",
                             "RESEARCH PROJECTS",
@@ -347,9 +347,9 @@ rm(loo_spec_lakes)
 ```{r}
  # write_csv(hg.data.loo.mw, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 
-hg.data.loo.mw <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
+hg.data.loo.mw <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 
-hg.data.loo_anti <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv")) %>% 
+hg.data.loo_anti <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv")) %>% 
   select(species, year, lagos_id, hg_ppm, length_in)
 
 left_out_data <- mw_hg_prep %>% 
@@ -870,7 +870,7 @@ predictions <- left_out_scaled %>%
 
 # write_csv(predictions, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mw.csv"))
 
-predictions <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mw.csv"))
+predictions <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mw.csv"))
 rm(fit)
 ```
 
@@ -968,7 +968,7 @@ fish_eval <- predictions %>%
     interval_width_95 = upper_95 - lower_95
   )
 
-fish_eval %>% 
+fish_eval %>%   
   group_by(species, size_group) %>%
   summarise(
     n_fish = n(),
@@ -980,6 +980,242 @@ fish_eval %>%
   ) %>% 
   print(n = nrow(.))
 
+fish_eval_long <- fish_eval %>% 
+  select(species, lake_status, size_group, interval_width_95, squared_error, abs_error) %>% 
+  rename(MAE = abs_error,
+         RMSE = squared_error) %>% 
+  pivot_longer(
+    cols = c(MAE, RMSE, interval_width_95),
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  mutate(
+    lake_status = case_when(lake_status == "new" ~ "Whole Lake",
+                            lake_status == "partial" ~ "Partial Lake"),
+    metric = dplyr::recode(
+      metric,
+      MAE = "Mean absolute error (ppm)",
+      RMSE = "Root mean squared error (ppm)",
+      interval_width_95 = "95% interval width (ppm)",
+      lake_status = "Leave Out Level"
+    )
+  ) %>% 
+   mutate(species = case_when(species == "yellow_perch" ~ "Yellow Perch",
+                             species == "white_sucker" ~ "White Sucker",
+                             species == "walleye" ~ "Walleye",
+                             species == "northern_pike" ~ "Northern Pike",
+                             species == "largemouth_bass" ~ "Largemouth Bass",
+                             species == "bluegill" ~ "Bluegill",
+                             species == "black_crappie" ~ "Black Crappie"),
+         species = factor(species,
+                          levels = c("Bluegill",
+                                     "Black Crappie",
+                                     "Yellow Perch",
+                                     "White Sucker",
+                                     "Largemouth Bass",
+                                     "Walleye",
+                                     "Northern Pike")))
+  
+
+fish_eval_long %>% 
+  group_by(metric) %>% 
+  filter(value <= quantile(value, 0.95, na.rm = TRUE)) %>% 
+  ungroup() %>% 
+  ggplot(
+    aes(
+      y = species,
+      x = value,
+      fill = lake_status
+    )
+  ) +
+  geom_boxplot(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  facet_wrap(
+    ~metric,
+    scales = "free_x",
+    ncol = 1
+  ) +
+  scale_x_continuous(
+    limits = c(0, NA),
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  labs(
+    x = NULL,
+    y = NULL,
+    fill = "Validation approach"
+  ) +
+  theme_classic()
+
+
+performance <- fish_eval %>%
+  group_by(species, lake_status) %>%
+  summarise(
+    n_fish = n(),
+    MAE = mean(abs_error, na.rm = TRUE),
+    RMSE = sqrt(mean(squared_error, na.rm = TRUE)),
+    coverage_95 = mean(covered_95, na.rm = TRUE),
+    mean_width_95 = mean(interval_width_95, na.rm = TRUE),
+    .groups = "drop"
+  ) %>% 
+  mutate(species = case_when(species == "yellow_perch" ~ "Yellow Perch",
+                             species == "white_sucker" ~ "White Sucker",
+                             species == "walleye" ~ "Walleye",
+                             species == "northern_pike" ~ "Northern Pike",
+                             species == "largemouth_bass" ~ "Largemouth Bass",
+                             species == "bluegill" ~ "Bluegill",
+                             species == "black_crappie" ~ "Black Crappie"),
+         species = factor(species,
+                          levels = c("Bluegill",
+                                     "Black Crappie",
+                                     "Yellow Perch",
+                                     "White Sucker",
+                                     "Largemouth Bass",
+                                     "Walleye",
+                                     "Northern Pike")))
+
+performance_long <- performance %>%
+  pivot_longer(
+    cols = c(MAE, RMSE, coverage_95, mean_width_95),
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  mutate(
+    lake_status = case_when(lake_status == "new" ~ "Whole Lake",
+                            lake_status == "partial" ~ "Partial Lake"),
+    metric = dplyr::recode(
+      metric,
+      MAE = "Mean absolute error (ppm)",
+      RMSE = "Root mean squared error (ppm)",
+      coverage_95 = "95% predictive coverage",
+      mean_width_95 = "Mean 95% interval width (ppm)",
+      lake_status = "Leave Out Level"
+    )
+  )
+
+
+performance_sd <- fish_eval %>% 
+  group_by(species, lake_status) %>%
+  summarise(
+    mean_width_95 = sd(interval_width_95, na.rm = TRUE),
+    .groups = "drop"
+  ) %>% 
+  mutate(species = case_when(species == "yellow_perch" ~ "Yellow Perch",
+                             species == "white_sucker" ~ "White Sucker",
+                             species == "walleye" ~ "Walleye",
+                             species == "northern_pike" ~ "Northern Pike",
+                             species == "largemouth_bass" ~ "Largemouth Bass",
+                             species == "bluegill" ~ "Bluegill",
+                             species == "black_crappie" ~ "Black Crappie"),
+         species = factor(species,
+                          levels = c("Bluegill",
+                                     "Black Crappie",
+                                     "Yellow Perch",
+                                     "White Sucker",
+                                     "Largemouth Bass",
+                                     "Walleye",
+                                     "Northern Pike")),
+         lake_status = case_when(lake_status == "new" ~ "Whole Lake",
+                            lake_status == "partial" ~ "Partial Lake")) %>% 
+  pivot_longer(
+    cols = c(mean_width_95),
+    names_to = "metric",
+    values_to = "sd"
+  ) %>% 
+  mutate(metric = dplyr::recode(
+      metric,
+      MAE = "Mean absolute error (ppm)",
+      RMSE = "Root mean squared error (ppm)",
+      coverage_95 = "95% predictive coverage",
+      mean_width_95 = "Mean 95% interval width (ppm)",
+      lake_status = "Leave Out Level"
+    ))
+  
+performance_long <- performance_long %>% 
+  left_join(performance_sd)
+
+
+leave_out_plot <- ggplot(
+  performance_long,
+  aes(
+    y = species,
+    x = value,
+    fill = lake_status
+  )
+) +
+  geom_errorbar(
+  aes(
+    xmin = value - sd,
+    xmax = value + sd,
+    group = lake_status
+  ),
+  position = position_dodge(width = 0.8),
+  width = 0.2,
+  linewidth = 0.4,
+  na.rm = TRUE
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  geom_text(
+  data = ~ filter(.x, metric == "95% predictive coverage"),
+  aes(
+    x = 0.03,
+    label = paste0("n = ", n_fish),
+    group = lake_status
+  ),
+  position = position_dodge(width = 0.8),
+  hjust = 0,
+  color = "black",
+  size = 2.5,
+  show.legend = FALSE
+) +
+  facet_grid(
+    ~ metric,
+    scales = "free_x"
+  ) +
+  ggh4x::facetted_pos_scales(
+    x = list(
+      metric == "95% predictive coverage" ~
+        scale_x_continuous(
+          limits = c(0, 1),
+          breaks = seq(0, 1, 0.2),
+          expand = expansion(mult = c(0, 0.05))
+        )
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = NULL,
+    fill = "Leave Out Type"
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    strip.background = element_blank(),
+    strip.text = element_text(size = 7),
+    axis.text.y = element_text(
+      #angle = 30,
+      #hjust = 1,
+      color = "black"
+    ),
+    axis.text.x = element_text(color = "black"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.major.x = element_line(
+      color = "grey90",
+      linewidth = 0.4
+    ),
+    panel.grid.minor = element_blank(),
+    plot.margin = margin(8, 10, 8, 8)
+  ) 
+leave_out_plot
+ggsave("pred_metrics_plot_loo.jpg", 
+       height = 5,
+       width = 7)
+
+
 performance <- fish_eval %>%
   group_by(species, size_group) %>%
   summarise(
@@ -989,7 +1225,23 @@ performance <- fish_eval %>%
     coverage_95 = mean(covered_95, na.rm = TRUE),
     mean_width_95 = mean(interval_width_95, na.rm = TRUE),
     .groups = "drop"
-  )
+  ) %>% 
+  mutate(species = case_when(species == "yellow_perch" ~ "Yellow Perch",
+                             species == "white_sucker" ~ "White Sucker",
+                             species == "walleye" ~ "Walleye",
+                             species == "northern_pike" ~ "Northern Pike",
+                             species == "largemouth_bass" ~ "Largemouth Bass",
+                             species == "bluegill" ~ "Bluegill",
+                             species == "black_crappie" ~ "Black Crappie"),
+         species = factor(species,
+                          levels = c("Bluegill",
+                                     "Black Crappie",
+                                     "Yellow Perch",
+                                     "White Sucker",
+                                     "Largemouth Bass",
+                                     "Walleye",
+                                     "Northern Pike")))
+
 
 performance_long <- performance %>%
   pivot_longer(
@@ -1003,42 +1255,135 @@ performance_long <- performance %>%
       MAE = "Mean absolute error (ppm)",
       RMSE = "Root mean squared error (ppm)",
       coverage_95 = "95% predictive coverage",
-      mean_width_95 = "Mean 95% interval width (ppm)"
-    ),
-    species = factor(species, levels = rev(unique(species)))
+      mean_width_95 = "Mean 95% interval width (ppm)",
+      lake_status = "Leave Out Level"
+    )
   )
 
-ggplot(
+performance_sd <- fish_eval %>% 
+  group_by(species, size_group) %>%
+  summarise(
+    mean_width_95 = sd(interval_width_95, na.rm = TRUE),
+    .groups = "drop"
+  ) %>% 
+  mutate(species = case_when(species == "yellow_perch" ~ "Yellow Perch",
+                             species == "white_sucker" ~ "White Sucker",
+                             species == "walleye" ~ "Walleye",
+                             species == "northern_pike" ~ "Northern Pike",
+                             species == "largemouth_bass" ~ "Largemouth Bass",
+                             species == "bluegill" ~ "Bluegill",
+                             species == "black_crappie" ~ "Black Crappie"),
+         species = factor(species,
+                          levels = c("Bluegill",
+                                     "Black Crappie",
+                                     "Yellow Perch",
+                                     "White Sucker",
+                                     "Largemouth Bass",
+                                     "Walleye",
+                                     "Northern Pike"))) %>% 
+  pivot_longer(
+    cols = c(mean_width_95),
+    names_to = "metric",
+    values_to = "sd"
+  ) %>% 
+  mutate(metric = dplyr::recode(
+      metric,
+      MAE = "Mean absolute error (ppm)",
+      RMSE = "Root mean squared error (ppm)",
+      coverage_95 = "95% predictive coverage",
+      mean_width_95 = "Mean 95% interval width (ppm)",
+      lake_status = "Leave Out Level"
+    ))
+  
+performance_long <- performance_long %>% 
+  left_join(performance_sd)
+
+length <- ggplot(
   performance_long,
-  aes(y = value, x = species, color = size_group)
+  aes(
+    y = species,
+    x = value,
+    fill = size_group
+  )
 ) +
-  geom_hline(
-    data = data.frame(
-      metric = "95% predictive coverage",
-      target = 0.95
-    ),
-    aes(yintercept = target),
-    linetype = "dashed",
-    color = "grey40",
-    inherit.aes = FALSE
+  geom_errorbar(
+  aes(
+    xmin = value - sd,
+    xmax = value + sd,
+    group = size_group
+  ),
+  position = position_dodge(width = 0.8),
+  width = 0.2,
+  linewidth = 0.4,
+  na.rm = TRUE
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
   ) +
-  geom_point(
-    size = 2.5
+  facet_grid(
+    ~ metric,
+    scales = "free_x"
   ) +
-  facet_wrap(~metric, scales = "free_y", ncol = 2) +
+  geom_text(
+  data = ~ filter(.x, metric == "95% predictive coverage"),
+  aes(
+    x = 0.03,
+    label = paste0("n = ", n_fish),
+    group = size_group
+  ),
+  position = position_dodge(width = 0.8),
+  hjust = 0,
+  color = "black",
+  size = 2.5,
+  show.legend = FALSE
+) +
+  ggh4x::facetted_pos_scales(
+    x = list(
+      metric == "95% predictive coverage" ~
+        scale_x_continuous(
+          limits = c(0, 1),
+          breaks = seq(0, 1, 0.2),
+          expand = expansion(mult = c(0, 0.05))
+        )
+    )
+  ) +
   labs(
     x = NULL,
     y = NULL,
-    color = "Fish size"
+    fill = "Size Group"
   ) +
-  theme_bw() +
+  theme_classic() +
   theme(
     legend.position = "bottom",
-    strip.text = element_text(face = "bold"),
+    strip.background = element_blank(),
+    strip.text = element_text(size = 7),
+    axis.text.y = element_text(
+      #angle = 30,
+      #hjust = 1,
+      color = "black"
+    ),
+    axis.text.x = element_text(color = "black"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.major.x = element_line(
+      color = "grey90",
+      linewidth = 0.4
+    ),
     panel.grid.minor = element_blank(),
-    axis.text.x = element_text(angle = 45, hjust = 1)
-  )
-#ggsave("pred_metrics_plot.jpg")
+    plot.margin = margin(8, 10, 8, 8)
+  ) 
+length
+
+ggsave("pred_metrics_plot_length.jpg", 
+       height = 5,
+       width = 7)
+
+combined_performance <- (leave_out_plot / length) + plot_annotation(tag_levels = "A")
+combined_performance
+ggsave("pred_metrics_combined.jpg", 
+       height = 7,
+       width = 11)
+
 rm(performance, performance_long)
 
 #viz
@@ -1168,84 +1513,6 @@ ggplot(
      axis.text.x = element_text(angle = 45, hjust = 1)
   )
 #ggsave("obs_pred_lm.jpg")
-
-###############################################################################
-#wetlands slider, okay I think it makes sense to look at how chaging wetlands affects probably of exceeding
-#lets start by pulling actual wetland values from the data
-analysis_total %>% 
-  distinct(lagos_id, .keep_all = T) %>% 
-  ggplot() +
-  geom_density(aes(nlcd_wetwood90_pct))
-
-analysis_total %>% 
-   distinct(lagos_id, .keep_all = T) %>% 
-  summarise(min = min(nlcd_wetwood90_pct),
-            median = median(nlcd_wetwood90_pct),
-            max = max(nlcd_wetwood90_pct),
-            n = n())
-
-wetwood_values <- c(
-  0.001,       # Represents 0%; avoids qlogis(0)
-  1, 2, 3, 4, 5,
-  seq(10, 70, by = 5)
-)
-
-#grab every lake and make it range with 0-75 of wetwood
-lakes_scenarios <- analysis_total %>% 
-  distinct(lagos_id,
-           lake_area_ha,
-           watershed_lake_area_ratio,
-           nlcd_fordec41_pct,
-           nlcd_forcon42_pct,
-           nlcd_formix43_pct,
-           nlcd_wetemerg95_pct) %>% 
-  crossing(nlcd_wetwood90_pct = wetwood_values)
-
-lakes_scenarios <- lakes_scenarios %>%
-  mutate(
-    # Log lake area
-    scaled_log_area = (log(lake_area_ha) -
-                  lake_scalers$mean_log_area) /
-                  lake_scalers$sd_log_area,
-
-    # Wetwood: logit transform, then scale
-    scaled_logit_wetwood = (qlogis(nlcd_wetwood90_pct / 100) -
-                       lake_scalers$mean_logit_wetwood) /
-                       lake_scalers$sd_logit_wetwood,
-
-    # Emergent wetlands
-    scaled_logit_wetemerge = (qlogis(nlcd_wetemerg95_pct / 100) -
-                         lake_scalers$mean_logit_wetemerge) /
-                         lake_scalers$sd_logit_wetemerge,
-
-    # Forest mix
-    scaled_logit_formix = (qlogis(nlcd_formix43_pct / 100) -
-                      lake_scalers$mean_logit_formix) /
-                      lake_scalers$sd_logit_formix,
-
-    # Forest conservation
-    scaled_logit_forcon = (qlogis(nlcd_forcon42_pct / 100) -
-                      lake_scalers$mean_logit_forcon) /
-                      lake_scalers$sd_logit_forcon,
-
-    # Forest deciduous
-    scaled_logit_fordec = (qlogis(nlcd_fordec41_pct / 100) -
-                      lake_scalers$mean_logit_fordec) /
-                      lake_scalers$sd_logit_fordec,
-
-    # Lake-to-watershed area ratio
-    scaled_log_ws_area_ratio = (log(watershed_lake_area_ratio) -
-                  lake_scalers$mean_lw_ratio) /
-                  lake_scalers$sd_lw_ratio
-  ) %>% 
-  mutate(species = "walleye") %>% 
-  left_join(length_scalers %>% 
-              filter(species == "walleye")) %>% 
-  mutate(
-    length = 15,
-    scaled_length = (length - length_mean) /
-                    length_sd
-  )
 ```
 
 
@@ -1274,7 +1541,7 @@ lake_base <- analysis_total %>%
 
 fit <- readRDS(
   file.path(
-    "G:", "Shared drives", "Hansen Lab",
+    "D:", "Shared drives", "Hansen Lab",
     "RESEARCH PROJECTS", "Statewide mercury modeling",
     "Predictive Modeling", "Random Model Final Output",
     "mw_random_leave_out.rds"
@@ -1518,8 +1785,25 @@ all_lakes <- imap_dfr(
   )
 )
 
+
 #######################plots##############################################
+covariate_labels <- c(
+  wetwood = "Woody Wetlands (%)",
+  wetemerge = "Emergent Wetlands (%)",
+  formix = "Mixed Forest (%)",
+  forcon = "Evergreen Forest (%)",
+  fordec = "Deciduous Forest (%)",
+  lake_area = "Lake Area (ha)",
+  watershed_ratio = "Watershed to Lake Area Ratio"
+)
+
 plot_regional_hg <- function(data, covariate_name) {
+
+  friendly_name <- covariate_labels[[covariate_name]]
+
+  if (is.null(friendly_name)) {
+    friendly_name <- covariate_name
+  }
 
   ggplot(data, aes(x = scenario_value, y = mean_hg_med)) +
 
@@ -1530,15 +1814,16 @@ plot_regional_hg <- function(data, covariate_name) {
 
     geom_line(linewidth = 1.2) +
     geom_point(size = 2) +
-    geom_hline(yintercept = 0.22,linetype = "dashed") +
+    geom_hline(yintercept = 0.22, linetype = "dashed") +
 
     labs(
-      title = paste("Effect of", covariate_name),
-      x = covariate_name,
-      y = "Mean predicted walleye Hg (ppm)"
+      title = friendly_name,
+      x = NULL,
+      y = "Fish Hg (ppm)"
     ) +
 
-    theme_classic()
+    theme_classic() +
+    theme(plot.title = element_text(size = 11))
 }
 
 regional_plots <- imap(
@@ -1548,6 +1833,7 @@ regional_plots <- imap(
     .y
   )
 )
+regional_plots
 
 all_covariate_plot <- wrap_plots(
   regional_plots,
@@ -1558,13 +1844,19 @@ all_covariate_plot
 ggsave(
   "all_covariate_responses.jpg",
   all_covariate_plot,
-  width = 11,
-  height = 7,
+  width = 7,
+  height = 5,
   dpi = 300
 )
 ###########################################################
 
 plot_regional_categories <- function(data, covariate_name) {
+
+  friendly_name <- covariate_labels[[covariate_name]]
+
+  if (is.null(friendly_name)) {
+    friendly_name <- covariate_name
+  }
 
   category_data <- data %>%
     select(
@@ -1602,12 +1894,12 @@ plot_regional_categories <- function(data, covariate_name) {
 
     geom_ribbon(
       aes(ymin = lo, ymax = hi),
-      alpha = 0.15,
+      alpha = 0.5,
       color = NA
     ) +
 
     geom_line(linewidth = 1.2) +
-    geom_point(size = 2) +
+    geom_point(size = .75) +
 
     scale_color_manual(values = c(
       "Below 0.22 ppm" = "#29975B",
@@ -1626,16 +1918,16 @@ plot_regional_categories <- function(data, covariate_name) {
     ) +
 
     labs(
-      title = covariate_name,
-      x = covariate_name,
-      y = "Lakes in mercury category (%)",
+      title = friendly_name,
+      x = NULL,
+      y = "% of Lakes",
       color = "Mercury category",
       fill = "Mercury category"
     ) +
 
     theme_classic() +
     theme(
-      plot.title = element_text(face = "bold"),
+      plot.title = element_text(size = 11),
       legend.position = "bottom"
     )
 }
@@ -1659,11 +1951,34 @@ all_category_plots
 ggsave(
   "all_covariate_mercury_categories.jpg",
   all_category_plots,
+  width = 7,
+  height = 5,
+  dpi = 300,
+  bg = "white"
+)
+
+
+combined_plots <- imap(
+  regional_plots,
+  ~ .x | category_plots[[.y]] 
+)
+combined_plots
+
+final_figure <- wrap_plots(
+  combined_plots,
+  ncol = 2
+)
+final_figure
+
+ggsave(
+  "all_covariate_mercury_combined.jpg",
+  final_figure,
   width = 11,
   height = 7,
   dpi = 300,
   bg = "white"
 )
+
 
 ###################example lakes##################################
 example_lakes <- lake_base %>%
