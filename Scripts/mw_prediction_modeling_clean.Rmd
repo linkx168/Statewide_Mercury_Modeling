@@ -39,7 +39,7 @@ options(brms.backend = "cmdstanr")
 
 # data
 ```{r}
-mw_hg <- read_csv(file.path("D:",
+mw_hg <- read_csv(file.path("G:",
                             "Shared drives",
                             "Hansen Lab",
                             "RESEARCH PROJECTS",
@@ -282,6 +282,103 @@ mw_hg_prep %>%
 mw_hg_prep %>% 
   group_by(state) %>% 
   summarise(n_lakes = n_distinct(lagos_id))
+
+# how many lakes do we have multiple species?
+mw_hg_prep %>% 
+  group_by(lagos_id, year) %>% 
+  summarise(n_spec = n_distinct(species)) %>% 
+  group_by(n_spec) %>% 
+  summarise(count = n()) %>% 
+  mutate(n = sum(count),
+         prop = count/n)
+#this shows us 41% of lake years have only one species sampled, only 34% have more than 2 species
+
+mw_hg_prep %>% 
+  group_by(lagos_id) %>% 
+  summarise(n_spec = n_distinct(species)) %>% 
+  group_by(n_spec) %>% 
+  summarise(count = n()) %>% 
+  mutate(n = sum(count),
+         prop = count/n)
+
+species_combos <- mw_hg_prep %>% 
+  group_by(lagos_id, year) %>% 
+  summarise(
+    n_spec = n_distinct(species),
+    species_combo = paste(sort(unique(species)), collapse = " + "),
+    .groups = "drop"
+  )
+
+species_combos %>% 
+  count(n_spec, species_combo, name = "n_lake_years") %>% 
+  group_by(n_spec) %>% 
+  mutate(
+    total_lake_years = sum(n_lake_years),
+    prop_within_n_spec = n_lake_years / total_lake_years
+  ) %>% 
+  ungroup() %>% 
+  arrange(n_spec, desc(n_lake_years))
+
+
+species_combos %>% 
+  filter(n_spec == 2) %>% 
+  count(species_combo, name = "n_lake_years") %>% 
+  mutate(
+    prop_all_pairs = n_lake_years / sum(n_lake_years),
+    prop_cumulative = cumsum(prop_all_pairs)
+  ) %>% 
+  arrange(desc(species_combo)) %>% 
+  mutate(
+    prop_cumulative = cumsum(prop_all_pairs)
+  )
+
+mw_hg_prep %>% 
+  group_by(lagos_id, year) %>% 
+  summarise(
+    n_spec = n_distinct(species),
+    species = list(unique(species)),
+    .groups = "drop"
+  ) %>% 
+  unnest_longer(species) %>% 
+  group_by(species) %>% 
+  summarise(
+    n_lake_years = n(),
+    n_paired = sum(n_spec > 1),
+    prop_paired = n_paired / n_lake_years,
+    .groups = "drop"
+  ) %>% 
+  arrange(desc(n_lake_years))
+
+mw_hg_prep %>%
+  distinct(lagos_id, year, species) %>% 
+  inner_join(
+    mw_hg_prep %>% distinct(lagos_id, year, species),
+    by = c("lagos_id", "year"),
+    suffix = c("_1", "_2"),
+    relationship = "many-to-many"
+  ) %>% 
+  filter(species_1 < species_2) %>%
+  count(species_1, species_2, name = "n_paired_lake_years") %>%
+  arrange(desc(n_paired_lake_years)) %>% 
+  print(n = nrow(.))
+
+ mw_hg_prep %>%
+  distinct(lagos_id, year, species) %>%
+  inner_join(
+    mw_hg_prep %>% distinct(lagos_id, year, species),
+    by = c("lagos_id", "year"),
+    suffix = c("_1", "_2"),
+    relationship = "many-to-many"
+  ) %>%
+  filter(species_1 < species_2) %>%
+  group_by(species_1, species_2) %>%
+  summarise(
+    n_paired_lake_years = n(),
+    n_unique_lakes = n_distinct(lagos_id),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(n_paired_lake_years)) %>% 
+   print(n = nrow(.))
 ```
 
 
@@ -858,6 +955,14 @@ priors <- c(prior(normal(1,100), class = Intercept),
             prior(student_t(3, 0, 2.5), class = sd),
             prior(student_t(3,0,2.5), class = sigma))
 
+#priors with multivariate 
+priors <- c(
+  prior(normal(1, 100), class = Intercept),
+  prior(student_t(3, 0, 2.5), class = sd),
+  prior(lkj(2), class = cor),
+  prior(student_t(3, 0, 2.5), class = sigma)
+)
+
 #set priors for intercept and variance terms
 #fixed effects priors for brms models are well documented 
 # priors <- c(prior(normal(1,100), class = Intercept),
@@ -901,6 +1006,28 @@ fit <- brm(log_hgppm ~
            prior = priors,
            backend = "cmdstanr",
   threads = threading(2))
+
+
+fit_mv <- brm(log_hgppm ~
+                 scaled_length*species +
+                 scaled_logit_wetwood +
+             scaled_logit_wetemerge +
+                 scaled_logit_formix +
+             scaled_logit_forcon +
+             scaled_logit_fordec +
+                 scaled_log_ws_area_ratio +
+                 scaled_log_area +
+                 (0 + species|lagos_id),
+                      data = hg.data.loo.mw,
+                      iter = 10000,
+                      warmup = 500,
+                     chains = 3,
+                      family = gaussian(),
+           cores = 6,
+           prior = priors,
+           backend = "cmdstanr",
+  threads = threading(2))
+
 rm(priors)
 
 # saveRDS(fit, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
@@ -3178,12 +3305,12 @@ rm(plot_data, lake_risk)
 ```{r}
 #grab lake data
 #lake link
-lake_link <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Data", "Covariate Data", "lake_link.csv")) %>% 
+lake_link <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Data", "Covariate Data", "lake_link.csv")) %>% 
   distinct(lake_nhdid, .keep_all = T) %>% 
   rename(nhdid = lake_nhdid)
 
 #crosswalk for lagos id to nhdhr
-xwalk <- read_csv(file.path("G:",
+xwalk <- read_csv(file.path("D:",
                           "Shared drives",
                           "Hansen Lab",
                           "LAGOS data extraction",
@@ -3191,7 +3318,7 @@ xwalk <- read_csv(file.path("G:",
 glimpse(xwalk)
 
 #land use land cover data
-lagos_watershed_lulc <- read_csv(file.path("G:",
+lagos_watershed_lulc <- read_csv(file.path("D:",
                           "Shared drives",
                           "Hansen Lab",
                           "LAGOS data extraction",
@@ -3208,7 +3335,7 @@ most_recent_landcover <- lagos_watershed_lulc %>%
 rm(lagos_watershed_lulc)
 
 #watershed attributes data
-lagos_watershed <- read_csv(file.path("G:",
+lagos_watershed <- read_csv(file.path("D:",
                           "Shared drives",
                           "Hansen Lab",
                           "LAGOS data extraction",
@@ -3306,7 +3433,7 @@ pred_data <- pred_data %>%
 
 ##############################################################################
 #estimate crossing by solving the equation 
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+fit <- readRDS(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
 
 #first grab the draws from the model fit
 draws <- as_draws_df(fit)
@@ -3420,7 +3547,7 @@ results <- bind_rows(results) %>%
 #saving results
 # write_csv(results, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "length_crossing_by_lake.csv"))
 
-results <- read_csv(file.path("G:",
+results <- read_csv(file.path("D:",
                               "Shared drives",
                               "Hansen Lab",
                               "RESEARCH PROJECTS",
@@ -3620,10 +3747,59 @@ species_order <- plot_df %>%
   arrange(harvest_length) %>%
   pull(species)
 
-plot_df$species <- factor(plot_df$species, levels = species_order)
+
+obs_len <- analysis_total %>% 
+  group_by(species) %>% 
+  summarise(min_obs_ln = min(length_in),
+            max_obs_ln = max(length_in)) %>% 
+  mutate(
+    species = case_when(
+      species == "white_sucker" ~ "White Sucker",
+      species == "northern_pike" ~ "Northern Pike",
+      species == "bluegill" ~ "Bluegill",
+      species == "black_crappie" ~ "Black Crappie",
+      species == "walleye" ~ "Walleye",
+      species == "yellow_perch" ~ "Yellow Perch",
+      species == "largemouth_bass" ~ "Largemouth Bass"
+    )
+  )
+
+plot_df %>% 
+  left_join(obs_len) %>% 
+  mutate(ln_check = case_when(length > max_obs_ln ~ "above_obs",
+                              length < min_obs_ln ~ "below_obs",
+                              TRUE ~ "in_range")) %>% 
+  group_by(ln_check) %>% 
+  summarise(n = n()) %>% 
+  mutate(total = sum(n),
+         prop = n/total)
+
+plot_df %>% 
+  left_join(obs_len) %>% 
+  mutate(ln_check = case_when(length > max_obs_ln ~ "above_obs",
+                              length < min_obs_ln ~ "below_obs",
+                              TRUE ~ "in_range")) %>% 
+  group_by(species, ln_check) %>% 
+  summarise(n = n()) %>% 
+  mutate(total = sum(n),
+         prop = n/total) 
+
+plot_df_in_range <- plot_df %>% 
+  left_join(obs_len) %>% 
+  mutate(ln_check = case_when(length > max_obs_ln ~ "above_obs",
+                              length < min_obs_ln ~ "below_obs",
+                              TRUE ~ "in_range")) %>% 
+  filter(ln_check == "in_range")
+
+plot_df_in_range %>% 
+  group_by(species) %>% 
+  summarise(median = median(length),
+            sd = sd(length))
+
+plot_df_in_range$species <- factor(plot_df_in_range$species, levels = species_order)
 pred_spec$species <- factor(pred_spec$species, levels = species_order)
 
-ggplot(plot_df,
+ggplot(plot_df_in_range,
        aes(
          x = species,
          y = length
@@ -3668,7 +3844,7 @@ ggplot(plot_df,
   
   labs(
     x = NULL,
-    y = "Length where fish exceed 0.22 ppm Hg",
+    y = "Length (in) where fish exceed 0.22 ppm Hg",
     fill = NULL,
     color = NULL
   ) +
