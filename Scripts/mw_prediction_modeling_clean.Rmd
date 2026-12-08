@@ -39,7 +39,7 @@ options(brms.backend = "cmdstanr")
 
 # data
 ```{r}
-mw_hg <- read_csv(file.path("G:",
+mw_hg <- read_csv(file.path("F:",
                             "Shared drives",
                             "Hansen Lab",
                             "RESEARCH PROJECTS",
@@ -445,9 +445,9 @@ rm(loo_spec_lakes)
 ```{r}
  # write_csv(hg.data.loo.mw, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 
-hg.data.loo.mw <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
+hg.data.loo.mw <- read_csv(file.path("F:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 
-hg.data.loo_anti <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv")) %>% 
+hg.data.loo_anti <- read_csv(file.path("F:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv")) %>% 
   select(species, year, lagos_id, hg_ppm, length_in)
 
 left_out_data <- mw_hg_prep %>% 
@@ -955,13 +955,7 @@ priors <- c(prior(normal(1,100), class = Intercept),
             prior(student_t(3, 0, 2.5), class = sd),
             prior(student_t(3,0,2.5), class = sigma))
 
-#priors with multivariate 
-priors <- c(
-  prior(normal(1, 100), class = Intercept),
-  prior(student_t(3, 0, 2.5), class = sd),
-  prior(lkj(2), class = cor),
-  prior(student_t(3, 0, 2.5), class = sigma)
-)
+
 
 #set priors for intercept and variance terms
 #fixed effects priors for brms models are well documented 
@@ -1008,6 +1002,14 @@ fit <- brm(log_hgppm ~
   threads = threading(2))
 
 
+#priors with multivariate 
+priors <- c(
+  prior(normal(1, 100), class = Intercept),
+  prior(student_t(3, 0, 2.5), class = sd),
+  prior(lkj(2), class = cor),
+  prior(student_t(3, 0, 2.5), class = sigma)
+)
+
 fit_mv <- brm(log_hgppm ~
                  scaled_length*species +
                  scaled_logit_wetwood +
@@ -1030,9 +1032,9 @@ fit_mv <- brm(log_hgppm ~
 
 rm(priors)
 
-# saveRDS(fit, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+# saveRDS(fit_mv, file.path("F:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out_mv.rds"))
 
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+fit <- readRDS(file.path("F:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
 ```
 
 # check model fit
@@ -1040,6 +1042,92 @@ fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS
 summary(fit)
 #plot(fit)
 #conditional_effects(fit)
+
+
+# Extract posterior draws of correlation parameters
+cor_draws <- as_draws_df(fit_mv) %>%
+  select(starts_with("cor_lagos_id__"))
+
+# Summarize posterior correlations
+cor_summary <- cor_draws %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "parameter",
+    values_to = "correlation"
+  ) %>%
+  mutate(
+    species_pair = sub("^cor_lagos_id__", "", parameter)
+  ) %>%
+  group_by(species_pair) %>%
+  summarise(
+    estimate = median(correlation),
+    lower = quantile(correlation, 0.025),
+    upper = quantile(correlation, 0.975),
+    .groups = "drop"
+  ) %>% 
+  separate(
+    species_pair,
+    into = c("species1", "species2"),
+    sep = "__",
+    remove = FALSE
+  ) %>%
+  mutate(
+    species1 = sub("^species", "", species1),
+    species2 = sub("^species", "", species2)
+  ) %>% 
+  mutate(
+    label = sprintf(
+      "%.2f\n(%.2f, %.2f)",
+      estimate, lower, upper
+    )
+  )
+cor_summary
+
+species_order <- c(
+  "black_crappie",
+  "bluegill",
+  "largemouth_bass",
+  "northern_pike",
+  "walleye",
+  "white_sucker",
+  "yellow_perch"
+)
+
+cor_plot <- cor_summary %>%
+  mutate(
+    species1 = factor(species1, levels = species_order),
+    species2 = factor(species2, levels = species_order)
+  ) %>%
+  ggplot(aes(x = species1, y = species2, fill = estimate)) +
+  geom_tile(color = "white", linewidth = 0.8) +
+  geom_text(
+  aes(label = label),
+  size = 3.2,
+  lineheight = 1.1
+) +
+  scale_fill_gradient2(
+    low = "#2166AC",
+    mid = "white",
+    high = "#B2182B",
+    midpoint = 0,
+    limits = c(-1, 1),
+    name = "Correlation"
+  ) +
+  coord_fixed() +
+  scale_x_discrete(position = "top") +
+  labs(
+    x = NULL,
+    y = NULL,
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_text(angle = 10, face = "italic"),
+    axis.text.y = element_text(face = "italic"),
+    legend.position = "right"
+  )
+cor_plot
+ggsave("random_cor.jpg", height = 7, width = 7)
 ```
 
 
@@ -1818,7 +1906,8 @@ run_scenario_analysis <- function(data, spec, fit,
     add_epred_draws(
       fit,
       ndraws = ndraws,
-      allow_new_levels = TRUE
+      allow_new_levels = TRUE,
+      sample_new_levels = "gaussian"
     )
 
   # Individual lake summaries
