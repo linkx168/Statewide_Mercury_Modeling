@@ -436,15 +436,12 @@ mw_hg_prep %>%
   anti_join(hg.data.loo.mw, by = c("species", "lagos_id")) %>% 
   semi_join(hg.data.loo.mw, by = "lagos_id") 
 rm(loo_spec_lakes)
+
+ # write_csv(hg.data.loo.mw, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 ```
 
 # saved leave out data
--read in saved fish data with some left out
--anti join to who fish data set that has been prepped
--this generates a dataset of the fish left out of the model fit
 ```{r}
- # write_csv(hg.data.loo.mw, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
-
 hg.data.loo.mw <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 
 hg.data.loo_anti <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv")) %>% 
@@ -798,154 +795,7 @@ ggsave("map_combined.jpg", height = 7, width = 7, dpi = 600)
 rm(states, data_for_map, up_counties)
 ```
 
-# summary of data for modeling
-1. how many total lakes were left out
-2. partial lakes with no walleye remaining
-3. partial lakes with walleye or nop remaining
-4. how many lakes in the training data
-5. how many spec-lake in the training data
-```{r}
-#lakes in the training data?
-train_lakes <- unique(hg.data.loo.mw$lagos_id)
-#see lake count in the environment 
 
-#how many lakes left out?
-left_out_scaled <- left_out_scaled %>% 
-  mutate(lake_status = case_when(lagos_id %in% train_lakes ~ "partial",
-                                 TRUE ~ "new"))
-
-train_species_by_lake <- hg.data.loo.mw %>% 
-  group_by(lagos_id) %>% 
-  summarise(species_present = list(unique(species)), .groups = "drop")
-
-left_out_scaled <- left_out_scaled %>% 
-  left_join(train_species_by_lake, by = "lagos_id") %>% 
-  mutate(species_present = replace_na(species_present, list(character())))
-
-left_out_sum <- left_out_scaled %>% 
-  group_by(species, lake_status) %>% 
-  summarise(n_lakes = n_distinct(lagos_id),
-            n = n())
-left_out_sum
-#write_csv(left_out_sum, "left_out_sum.csv")
-rm(left_out_sum)
-
-left_out_scaled %>% 
-  group_by(lake_status) %>% 
-  summarise(n_lakes = n_distinct(lagos_id),
-            n = n())
-
-left_out_scaled %>% 
-  summarise(n_lakes = n_distinct(lagos_id),
-            n = n())
-
-#how many total lake-spec in training data
-hg.data.loo.mw %>% 
-  distinct(lagos_id, species) %>% 
-  count()
-
-left_out_scaled %>%
-  distinct(lagos_id, species, .keep_all = T) %>% 
-  count()
-
-left_out_scaled %>% 
-  distinct(lagos_id) %>% 
-  count()
-
-#quick overall summary
-counts <- analysis_total %>% 
-  group_by(species, data) %>% 
-  summarise(n_lakes = n_distinct(lagos_id),
-            n_fish = n()) %>% 
-  arrange(species)
-#write_csv(counts, "counts.csv")
-rm(counts)
-
-analysis_total %>% 
-  group_by(data) %>% 
-  summarise(n_lakes = n_distinct(lagos_id),
-            n_fish = n())
-
-analysis_total %>% 
-  summarise(n_lakes = n_distinct(lagos_id),
-            n_fish = n())
-
-analysis_total %>% 
-  summarise(n_distinct(lagos_id, species))
-  
-
-rm(train_lakes, train_species_by_lake)
-
-#years?
-analysis_total %>% 
-  group_by(state) %>% 
-  summarise(min = min(year), 
-            max = max(year))
-
- analysis_total %>% 
-  summarise(n_fish = n(),
-            n_under = sum(hg_ppm <= 0.01),
-            prop_under = n_under/n_fish)
-
-#sample type
-analysis_total %>% 
-  distinct(state, sample_type)
-
-analysis_total %>% 
-  mutate(sample_type_clean = tolower(sample_type),
-         sample_type_clean = case_when(sample_type_clean == "skin on fillet" ~ "filsk",
-                                       sample_type_clean == "whole fish" ~ "whorg",
-                                       sample_type_clean == "skin off fillet" ~ "filet",
-                                       sample_type_clean == "skin on fillet" ~ "filsk",
-                                       TRUE ~ sample_type_clean)) %>% 
-  group_by(sample_type_clean) %>% 
-  count() %>% 
-  ungroup() %>% 
-  mutate(n_total = sum(n),
-            prop = n/n_total)
-
-
-#composite samples
-analysis_total %>% 
-  summarise(na = sum(is.na(num_fish_in_sample)),
-            ind_record = sum(num_fish_in_sample == 1, na.rm = T),
-            comp_sample = sum(num_fish_in_sample > 1, na.rm = T),
-            total_fish = n(),
-            prop_na = na/total_fish,
-            prop_comp = comp_sample/total_fish,
-            prop_ind = ind_record/total_fish)
-
-analysis_total %>% 
-  group_by(species) %>% 
-  summarise(na = sum(is.na(num_fish_in_sample)),
-            ind_record = sum(num_fish_in_sample == 1, na.rm = T),
-            comp_sample = sum(num_fish_in_sample > 1, na.rm = T),
-            total_fish = n(),
-            prop_na = na/total_fish,
-            prop_comp = comp_sample/total_fish,
-            prop_ind = ind_record/total_fish)
-
-analysis_total %>% 
-  group_by(state) %>% 
-  summarise(na = sum(is.na(num_fish_in_sample)),
-            ind_record = sum(num_fish_in_sample == 1, na.rm = T),
-            comp_sample = sum(num_fish_in_sample > 1, na.rm = T),
-            total_fish = n(),
-            prop_na = na/total_fish,
-            prop_comp = comp_sample/total_fish,
-            prop_ind = ind_record/total_fish)
-
-#fish size summaires
-fish_size <- analysis_total %>% 
-  group_by(species, data) %>% 
-  summarise(min = min(length_in),
-            mean = mean(length_in),
-            max = max(length_in),
-            sd = sd(length_in),
-            n = n())
-#write_csv(fish_size, "fish_size.csv")
-rm(fish_size)
-```
 
 # fit model
 ```{r}
