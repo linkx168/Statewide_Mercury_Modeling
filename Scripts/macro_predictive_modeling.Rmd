@@ -9,7 +9,7 @@ editor_options:
 
 # 12/17:
 -I need to rerun through the code to make sure fit using the multivariate random effect (and that is what the read call is bringing in)
--I need to make sure that I change all predicition and epreds to the new model fit as needed
+-I need to make sure that I change all prediction and epreds to the new model fit as needed
 -I need to fix how random intercepts are drawn in length crossing 
 
 # Library
@@ -454,16 +454,13 @@ species_map
 combined_map <- map_total / species_map +
   plot_layout(heights = c(2, 1.75))
 combined_map
-ggsave("map_combined.jpg", height = 7, width = 5.5, dpi = 600)
+#ggsave("map_combined.jpg", height = 7, width = 5.5, dpi = 600)
 
 # remove mapping objects
 rm(states, data_for_map, up_counties, us_sf, combined_map, inset_height, inset_width, inset_x, inset_y, map_total, overall_map, species_map, us_map)
 ```
 
 # fit model 
-*As of 12/16 we need to clean up items (see below) and re-fit*
--include multivariate random effect
--think about how to deal with composite samples
 ```{r}
 #priors with multivariate 
 priors <- c(
@@ -495,7 +492,7 @@ fit <- brm(log_hgppm ~
   threads = threading(2))
 rm(priors)
 
-# saveRDS(fit, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+# saveRDS(fit, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out_mv.rds"))
 
 ```
 
