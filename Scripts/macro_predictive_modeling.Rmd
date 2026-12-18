@@ -10,7 +10,6 @@ editor_options:
 # 12/17:
 -I need to rerun through the code to make sure fit using the multivariate random effect (and that is what the read call is bringing in)
 -I need to make sure that I change all predicition and epreds to the new model fit as needed
--I need to simplify across hot spot map and length crossing how we generate lakes to predict to
 -I need to fix how random intercepts are drawn in length crossing 
 
 # Library
@@ -131,7 +130,7 @@ rm(loo_spec_lakes)
 
 # saved leave out data
 ```{r}
-hg.data.loo.mw <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
+hg.data.loo.mw <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Data", "hg_model_data_loo_mw.csv"))
 ```
 
 # create data that were left out
@@ -563,6 +562,154 @@ ggplot(resid_summary,
   theme_bw()
 rm(resid_summary, dat_diag)
 ```
+
+# covarite plot
+*needs updating with new model, add correlation plot*
+```{r}
+# read in model fit
+fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+
+coef_df <- as.data.frame(fixef(fit)) %>%
+  rownames_to_column("term")
+
+coef_df2 <- coef_df %>%
+  filter(
+    str_detect(term, "scaled_"),
+    !str_detect(term, ":"),
+    term != "scaled_length"
+  )
+
+p_cov <- ggplot(coef_df2,
+       aes(
+         x = Estimate,
+         y = reorder(term, Estimate)
+       )) +
+  
+  geom_vline(
+    xintercept = 0,
+    linetype = 2,
+    color = "grey50"
+  ) +
+  
+  geom_errorbarh(
+    aes(
+      xmin = Q2.5,
+      xmax = Q97.5
+    ),
+    height = 0
+  ) +
+  
+  geom_point(size = 1.5) +
+  
+  labs(
+    x = expression(beta),
+    y = NULL
+  ) +
+  
+  theme_bw()
+
+draws <- spread_draws(
+  fit,
+  b_scaled_length,
+  `b_scaled_length:speciesbluegill`,
+  `b_scaled_length:specieslargemouth_bass`,
+  `b_scaled_length:speciesnorthern_pike`,
+  `b_scaled_length:specieswalleye`,
+  `b_scaled_length:specieswhite_sucker`,
+  `b_scaled_length:speciesyellow_perch`
+)
+
+# compute species-specific slopes
+species_slopes <- draws %>%
+  transmute(
+    .draw,
+
+    `Black Crappie` = b_scaled_length,
+
+    Bluegill =
+      b_scaled_length +
+      `b_scaled_length:speciesbluegill`,
+
+    `Largemouth Bass` =
+      b_scaled_length +
+      `b_scaled_length:specieslargemouth_bass`,
+
+    `Northern Pike` =
+      b_scaled_length +
+      `b_scaled_length:speciesnorthern_pike`,
+
+    Walleye =
+      b_scaled_length +
+      `b_scaled_length:specieswalleye`,
+
+    `White Sucker` =
+      b_scaled_length +
+      `b_scaled_length:specieswhite_sucker`,
+
+    `Yellow Perch` =
+      b_scaled_length +
+      `b_scaled_length:speciesyellow_perch`
+  ) %>%
+  
+  pivot_longer(
+    - .draw,
+    names_to = "species",
+    values_to = "slope"
+  )
+
+# summarize posterior
+plot_df <- species_slopes %>%
+  group_by(species) %>%
+  summarise(
+    median = median(slope),
+    lower = quantile(slope, 0.025),
+    upper = quantile(slope, 0.975)
+  ) %>%
+  
+  arrange(median)
+
+# plot
+p_species <- ggplot(
+  plot_df,
+  aes(
+    x = median,
+    y = reorder(species, median)
+  )
+) +
+  
+  geom_vline(
+    xintercept = 0,
+    linetype = 2,
+    color = "grey50"
+  ) +
+  
+  geom_errorbarh(
+    aes(
+      xmin = lower,
+      xmax = upper
+    ),
+    height = 0,
+    size = 0.8
+  ) +
+  
+  geom_point(size = 1.5) +
+  
+  labs(
+    x = expression(beta[length]),
+    y = NULL
+  ) +
+  
+  theme_bw() +
+  theme(
+    panel.grid.minor = element_blank()
+  )
+
+p_cov / p_species +
+  plot_layout(heights = c(1,1.1))
+#ggsave("beta_plot.jpg", height = 5, width = 5, dpi = 600)
+```
+
+
 
 # predicitons for out of sample fish
 -use 500 draws, residual variation, to predict values for every fish
@@ -1752,30 +1899,29 @@ final
 #ggsave("indi_lakes_probs.jpg", final, height = 7, width = 11)
 ```
 
-*probably of exceeding and length crossing both have the same process for getting lake to predict to, condense*
-
-# probably of exceeding 0.22 map
-*As of 12/17 (no clean up done) it looks like lake_link is just used to pull coordinates for mapping, I think there is a better way and should update with the same general procedure as the mapping above, you can find this right above the rm(lake_link)* 
+# lake data for prediction (used in over 0.22 map and length crossing)
 ```{r}
-#let's predict mercury to all nhdhrs
-lake_link <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Data", "Covariate Data", "lake_link.csv")) %>% 
-  distinct(lake_nhdid, .keep_all = T) %>% 
-  rename(nhdid = lake_nhdid)
-
-#crosswalk for lagos id to nhdhr
+#lagos lake link data
 xwalk <- read_csv(file.path("G:",
                           "Shared drives",
                           "Hansen lab Lake data resources",
                           "LAGOS data extraction",
-                          "lake_link.csv"))
+                          "lake_link.csv")) %>% 
+  distinct(lagoslakeid,
+         lake_nhdid,
+         lake_namegnis,
+         lake_namelagos,
+         lake_county,
+         lake_lat_decdeg,
+         lake_lon_decdeg)
 
-#land use land cover data
+#land use land cover data from lagos
 lagos_watershed_lulc <- read_csv(file.path("G:",
                           "Shared drives",
                           "Hansen lab Lake data resources",
                           "LAGOS data extraction",
                           "lagos_watershed_lulc.csv"))
-
+# filter landcover data for most recent (2016)
 most_recent_landcover <- lagos_watershed_lulc %>% 
   filter(year == 2016) %>% 
   select(-spatial_division,
@@ -1785,7 +1931,7 @@ most_recent_landcover <- lagos_watershed_lulc %>%
   rename(lagoslakeid = zoneid)
 rm(lagos_watershed_lulc)
 
-#watershed attributes data
+#watershed attributes data from lagos watersheds (NCLD)
 lagos_watershed <- read_csv(file.path("G:",
                           "Shared drives",
                           "Hansen lab Lake data resources",
@@ -1793,7 +1939,7 @@ lagos_watershed <- read_csv(file.path("G:",
                           "lake_watersheds.csv"))
 glimpse(lagos_watershed)
 
-#############join lagos data#####################
+# join the two lagos data together and filter for states of interest 
 covary <- lagos_watershed %>% 
   left_join(most_recent_landcover) %>% 
   mutate(state_keep = case_when(str_detect(ws_states, "MN") ~ "y",
@@ -1804,17 +1950,8 @@ covary <- lagos_watershed %>%
 rm(lagos_watershed,
    most_recent_landcover)
 
-#lets just grab the lagos id, nhdhr, name, and coords for cross walking
-xwalk <- xwalk %>% 
-  distinct(lagoslakeid,
-         lake_nhdid,
-         lake_namegnis,
-         lake_namelagos,
-         lake_county,
-         lake_lat_decdeg,
-         lake_lon_decdeg)
 
-#grabbing cross walk information via lagos id (really interested in the nhdhr)
+#grabbing cross walk information via lagos id
 covary <- covary %>% 
   left_join(xwalk, relationship = "one-to-one")
 rm(xwalk)
@@ -1832,7 +1969,8 @@ covary <- covary %>%
 covary %>% 
   group_by(ws_states) %>% 
   summarise(n_counties = n_distinct(lake_county))
-#############################################################################
+
+#lets take the lake dataset and trim for prediction
 pred_data <- covary %>% 
   select(lagos_id = lagoslakeid,
          ws_focallakewaterarea_ha,
@@ -1845,8 +1983,10 @@ pred_data <- covary %>%
          ws_lat_decdeg,
          ws_lon_decdeg)
 rm(covary)
-##############################################################################
-#use scalers to put lakes in original data scale
+
+
+# now we have to get predictors into model scale
+# also make sure predictors are in range of what we filtered for
 pred_data <- pred_data %>% 
   filter(ws_lake_arearatio < 100) %>% 
   filter(!is.na(ws_lake_arearatio)) %>%
@@ -1903,9 +2043,14 @@ pred_spec
 
 #cross the datasets
 pred_full <- crossing(pred_data, pred_spec)
-rm(pred_data, pred_spec)
 
+#clean up unneeded dataframes
+rm(pred_data, pred_spec, up_counties)
+```
 
+# probably of exceeding 0.22 map
+*As of 12/17 (no clean up done) it looks like lake_link is just used to pull coordinates for mapping, I think there is a better way and should update with the same general procedure as the mapping above, you can find this right above the rm(lake_link)* 
+```{r}
 #read in model fit
 fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
 
@@ -1915,7 +2060,7 @@ lake_spec_pred <- pred_full %>%
                   ndraws = 500, 
                   allow_new_levels = TRUE,
                   sample_new_levels = "gaussian")
-rm(fit, pred_full)
+rm(fit)
 
 #here we have 500 draws for each row because there is only one length within each lake-spec
 lake_spec_sum <- lake_spec_pred %>% 
@@ -1934,12 +2079,19 @@ lake_spec_sum <- lake_spec_pred %>%
   ) 
 rm(lake_spec_pred)
 
+
+############################################################################
+# 12/18 this will need to be changed during full model fit, did some work to change over lake link to lat_lon
+lat_lon <-mw_hg %>% 
+  distinct(lagos_id, lat_decdeg, lon_decdeg)
+
 lake_spec_sum <- lake_spec_sum %>% 
   left_join(lake_link %>% 
               select(lagos_id = lagoslakeid,
                      lake_lat_decdeg,
                      lake_lon_decdeg))
-rm(lake_link)
+rm(lat_lon)
+############################################################################
 
 # write_csv(lake_spec_sum, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "lake_spec_hg_at_harvest.csv"))
 
@@ -1983,6 +2135,7 @@ sf_use_s2(T)
 states <- bind_rows(upper_mi, mn_wi)
 rm(mn_wi, upper_mi)
 
+
 #map with prob over 0.22
 ggplot() +
   geom_sf(data = states, fill = "white", color = "black") +
@@ -1993,323 +2146,16 @@ ggplot() +
                         direction = -1,
                         name = "Probability Over 0.22 ppm") +
   theme_minimal() +
-  theme(legend.position = c(.65, .08),
-        axis.text.x = element_text(angle = 30, hjust = 1))
+  theme( axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    legend.position = c(.65, .2))
 #ggsave("prob_map.jpg", height = 6, width = 6, dpi = 600)
 
-
-#create four grouping for "risk" based on posterior prob over 0.22
-lake_spec_sum <- lake_spec_sum %>% 
-  mutate(risk = case_when(prob_over >= 0.9 ~ "high",
-                          prob_over >= 0.5 & prob_over < 0.9 ~ "worth a check",
-                          prob_over >= 0.25 & prob_over < 0.5 ~ "yellow flag",
-                          prob_over < 0.25 ~ "low",
-                          TRUE ~ NA)) 
-
-
-###############################################################################
-#summary stuff
-lake_spec_sum %>% 
-  group_by(species) %>% 
-  summarise(high = sum(risk == "high"),
-            high_med = sum(risk == "worth a check"),
-            low_med = sum(risk == "yellow flag"),
-            low = sum(risk == "low"),
-            n = n())
-
-############################################################################
-#map
-lake_sf <- lake_spec_sum %>%
-  st_as_sf(coords = c("lake_lon_decdeg", "lake_lat_decdeg"), crs = 4326) %>% 
-  mutate(risk = as.factor(risk),
-         risk = factor(risk, levels = c("high", "worth a check", "yellow flag", "low"))) %>% 
-  mutate(species = case_when(species == "black_crappie" ~ "Black Crappie",
-                             species == "bluegill" ~ "Bluegill",
-                             species == "largemouth_bass" ~ "Largemouth Bass",
-                             species == "northern_pike" ~ "Northern Pike",
-                             species == "walleye" ~ "Walleye",
-                             species == "yellow_perch" ~ "Yellow Perch",
-                             species == "white_sucker" ~ "White Sucker")) 
-
-mn_wi <- st_as_sf(map("state", plot = FALSE, fill = TRUE)) %>%
-  filter(ID %in% c("minnesota", "wisconsin"))
-
-#only the up
-sf_use_s2(F)
-up_counties <- c(
-  "alger", "baraga", "chippewa", "delta", "dickinson",
-  "gogebic", "houghton", "iron", "keweenaw", "luce",
-  "mackinac", "marquette", "menominee", "ontonagon", "schoolcraft"
-)
-
-upper_mi <- st_as_sf(
-  map(
-    "county",
-    regions = paste0("michigan,", up_counties),
-    plot = FALSE,
-    fill = TRUE
-  )
-) %>%
-  st_union() %>%
-  st_as_sf() %>% 
-  rename(geom = x) %>% 
-  mutate(ID = "michigan")
-sf_use_s2(T)
-states <- bind_rows(upper_mi, mn_wi)
-rm(mn_wi, upper_mi)
-
-
-#map with color by grouping
-ggplot() +
-  geom_sf(
-    data = lake_sf,
-    aes(
-      color = risk,
-      #shape = risk
-    ),
-    alpha = .2,
-    size = 0.5
-  ) +
-  # scale_shape_manual("Risk for Consumption", values = c(15, 16, 17, 18),
-  #                    labels = c("High", "Worth a Check", "Yellow Flag", "Low")) +
-  scale_color_manual("Risk for Consumption", 
-                     values = c("#0D0887", "#9C179E", "#ED7953", "#F0F921"),
-                     labels = c("High", "Worth a Check", "Yellow Flag", "Low")) +
-  geom_sf(data = states, fill = NA, color = "black", alpha = .5) +
-  facet_wrap(~ species) +
-  theme_minimal() +
-  guides(
-  color = guide_legend(override.aes = list(size = 3, alpha = 1))) +
-  theme(legend.box = "horizontal",
-    legend.position = c(.65, .10),
-    legend.key.size = unit(.8, "lines"),
-    legend.title = element_text(size = 12),
-    legend.text  = element_text(size = 10),
-    legend.spacing.x = unit(0.6, "cm"),
-    legend.spacing.y = unit(0.6, "cm"),
-    axis.text.x = element_text(angle = 30, hjust = 1)
-    )
-#ggsave("prediciton_map_levels.jpg", height = 6, width = 6, dpi = 600)
-
-############################################################################
-lake_spec_sum %>% 
-  group_by(species, risk) %>% 
-  summarise(n_lakes = n()) %>% 
-  mutate(species = case_when(species == "black_crappie" ~ "Black Crappie",
-                             species == "bluegill" ~ "Bluegill",
-                             species == "largemouth_bass" ~ "Largemouth Bass",
-                             species == "northern_pike" ~ "Northern Pike",
-                             species == "walleye" ~ "Walleye",
-                             species == "yellow_perch" ~ "Yellow Perch",
-                             species == "white_sucker" ~ "White Sucker")) %>%  
-  mutate(risk = as.factor(risk),
-         risk = factor(risk, levels = c("high", "worth a check", "yellow flag", "low"))) %>% 
-  ggplot() +
-  geom_col(aes(x = risk, y = n_lakes, fill = risk)) +
-  labs(y = NULL,
-       x = NULL) +
-  scale_fill_manual("Consumption Risk",
-                    values = c("#0D0887", "#9C179E", "#ED7953", "#F0F921"),
-                    labels = c("High", "Worth a Check", "Yellow Flag", "Low")) +
-  facet_wrap(~species) +
-  theme_minimal() +
-  theme(legend.position = "none",
-        axis.text.x = element_text(angle = 45, hjust = 1))
-#ggsave("predicted_risk_count.jpg", height = 5, width = 5, dpi = 600)
-
-lake_spec_sum %>% 
-  group_by(species, risk) %>% 
-  summarise(n_lakes = n()) %>% 
-  mutate(species = case_when(species == "black_crappie" ~ "Black Crappie",
-                             species == "bluegill" ~ "Bluegill",
-                             species == "largemouth_bass" ~ "Largemouth Bass",
-                             species == "northern_pike" ~ "Northern Pike",
-                             species == "walleye" ~ "Walleye",
-                             species == "yellow_perch" ~ "Yellow Perch",
-                             species == "white_sucker" ~ "White Sucker"),
-         species = as.factor(species),
-         species = factor(species, levels = c("Northern Pike",
-                                              "Walleye",
-                                              "Largemouth Bass",
-                                              "Yellow Perch",
-                                              "Black Crappie",
-                                              "Bluegill",
-                                              "White Sucker"))) %>% 
-  mutate(risk = as.factor(risk),
-         risk = factor(risk, levels = c("high", "worth a check", "yellow flag", "low"))) %>% 
-  ggplot() +
-  geom_col(aes(x = species, y = n_lakes, fill = risk)) +
-  scale_fill_manual("Consumption Risk",
-                    values = c("#0D0887", "#9C179E", "#ED7953", "#F0F921"),
-                    labels = c("High", "Risky", "Less Risky", "Low")) +
-  labs(x = NULL,
-       y = NULL) +
-  theme_minimal() +
-  theme(legend.position = "bottom",
-        axis.text.x = element_text(angle = 25, hjust = 1),
-        legend.key.size = unit(0.6, "lines"),
-    legend.title = element_text(size = 10),
-    legend.text  = element_text(size = 8),
-    legend.spacing.x = unit(0.4, "cm"),
-    legend.spacing.y = unit(0.4, "cm"))
-#ggsave("risk_by_species.jpg", height = 5, width = 5, dpi = 600)
-
-#################counts######################
-lake_spec_sum %>% 
-  group_by(species) %>% 
-  summarise(n_above_50 = sum(prob_over > 0.5),
-            n = n(),
-            prop_above_50 = n_above_50/n)
-
-rm(lake_spec_sum, lake_sf, lagos_watershed, lagos_watershed_lulc, xwak)
+rm(lake_spec_sum,
+   lake_sf,
+   states, up_counties)
 ```
-
-# covarite plot
-*needs updating with new model, add correlation plot*
-```{r}
-# read in model fit
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
-
-coef_df <- as.data.frame(fixef(fit)) %>%
-  rownames_to_column("term")
-
-coef_df2 <- coef_df %>%
-  filter(
-    str_detect(term, "scaled_"),
-    !str_detect(term, ":"),
-    term != "scaled_length"
-  )
-
-p_cov <- ggplot(coef_df2,
-       aes(
-         x = Estimate,
-         y = reorder(term, Estimate)
-       )) +
-  
-  geom_vline(
-    xintercept = 0,
-    linetype = 2,
-    color = "grey50"
-  ) +
-  
-  geom_errorbarh(
-    aes(
-      xmin = Q2.5,
-      xmax = Q97.5
-    ),
-    height = 0
-  ) +
-  
-  geom_point(size = 1.5) +
-  
-  labs(
-    x = expression(beta),
-    y = NULL
-  ) +
-  
-  theme_bw()
-
-draws <- spread_draws(
-  fit,
-  b_scaled_length,
-  `b_scaled_length:speciesbluegill`,
-  `b_scaled_length:specieslargemouth_bass`,
-  `b_scaled_length:speciesnorthern_pike`,
-  `b_scaled_length:specieswalleye`,
-  `b_scaled_length:specieswhite_sucker`,
-  `b_scaled_length:speciesyellow_perch`
-)
-
-# compute species-specific slopes
-species_slopes <- draws %>%
-  transmute(
-    .draw,
-
-    `Black Crappie` = b_scaled_length,
-
-    Bluegill =
-      b_scaled_length +
-      `b_scaled_length:speciesbluegill`,
-
-    `Largemouth Bass` =
-      b_scaled_length +
-      `b_scaled_length:specieslargemouth_bass`,
-
-    `Northern Pike` =
-      b_scaled_length +
-      `b_scaled_length:speciesnorthern_pike`,
-
-    Walleye =
-      b_scaled_length +
-      `b_scaled_length:specieswalleye`,
-
-    `White Sucker` =
-      b_scaled_length +
-      `b_scaled_length:specieswhite_sucker`,
-
-    `Yellow Perch` =
-      b_scaled_length +
-      `b_scaled_length:speciesyellow_perch`
-  ) %>%
-  
-  pivot_longer(
-    - .draw,
-    names_to = "species",
-    values_to = "slope"
-  )
-
-# summarize posterior
-plot_df <- species_slopes %>%
-  group_by(species) %>%
-  summarise(
-    median = median(slope),
-    lower = quantile(slope, 0.025),
-    upper = quantile(slope, 0.975)
-  ) %>%
-  
-  arrange(median)
-
-# plot
-p_species <- ggplot(
-  plot_df,
-  aes(
-    x = median,
-    y = reorder(species, median)
-  )
-) +
-  
-  geom_vline(
-    xintercept = 0,
-    linetype = 2,
-    color = "grey50"
-  ) +
-  
-  geom_errorbarh(
-    aes(
-      xmin = lower,
-      xmax = upper
-    ),
-    height = 0,
-    size = 0.8
-  ) +
-  
-  geom_point(size = 1.5) +
-  
-  labs(
-    x = expression(beta[length]),
-    y = NULL
-  ) +
-  
-  theme_bw() +
-  theme(
-    panel.grid.minor = element_blank()
-  )
-
-p_cov / p_species +
-  plot_layout(heights = c(1,1.1))
-#ggsave("beta_plot.jpg", height = 5, width = 5, dpi = 600)
-```
-
 
 
 # length cross 0.22ppm 
@@ -2322,137 +2168,16 @@ p_cov / p_species +
     -take median and 90% credible interval across draws for each lake-species 
 *currently we assign 0 to the random effect of new lakes, we will need to apply a guissian distribution of some sort instead*
 ```{r}
-#grab lake data
-#lake link
-lake_link <- read_csv(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Data", "Covariate Data", "lake_link.csv")) %>% 
-  distinct(lake_nhdid, .keep_all = T) %>% 
-  rename(nhdid = lake_nhdid)
+pred_data <- pred_full %>% 
+  select(-species,
+         -length,
+         -length_mean,
+         -length_sd,
+         -scaled_length) %>% 
+  distinct()
 
-#crosswalk for lagos id to nhdhr
-xwalk <- read_csv(file.path("D:",
-                          "Shared drives",
-                          "Hansen Lab",
-                          "LAGOS data extraction",
-                          "lake_link.csv"))
-glimpse(xwalk)
-
-#land use land cover data
-lagos_watershed_lulc <- read_csv(file.path("D:",
-                          "Shared drives",
-                          "Hansen Lab",
-                          "LAGOS data extraction",
-                          "lagos_watershed_lulc.csv"))
-glimpse(lagos_watershed_lulc)
-
-most_recent_landcover <- lagos_watershed_lulc %>% 
-  filter(year == 2016) %>% 
-  select(-spatial_division,
-         -year,
-         -datacoveragepct,
-         -precision) %>% 
-  rename(lagoslakeid = zoneid)
-rm(lagos_watershed_lulc)
-
-#watershed attributes data
-lagos_watershed <- read_csv(file.path("D:",
-                          "Shared drives",
-                          "Hansen Lab",
-                          "LAGOS data extraction",
-                          "lake_watersheds.csv"))
-glimpse(lagos_watershed)
-
-#############join lagos data#####################
-covary <- lagos_watershed %>% 
-  left_join(most_recent_landcover) %>% 
-  mutate(state_keep = case_when(str_detect(ws_states, "MN") ~ "y",
-                                str_detect(ws_states, "WI") ~ "y",
-                                str_detect(ws_states, "MI") ~ "y",
-                                TRUE ~ "n")) %>% 
-  filter(state_keep == "y")
-rm(lagos_watershed,
-   most_recent_landcover)
-
-#lets just grab the lagos id, nhdhr, name, and coords for cross walking
-xwalk <- xwalk %>% 
-  distinct(lagoslakeid,
-         lake_nhdid,
-         lake_namegnis,
-         lake_namelagos,
-         lake_county,
-         lake_lat_decdeg,
-         lake_lon_decdeg)
-
-#grabbing cross walk information via lagos id (really interested in the nhdhr)
-covary <- covary %>% 
-  left_join(xwalk, relationship = "one-to-one")
-rm(xwalk)
-
-up_counties <- c(
-  "Alger", "Baraga", "Chippewa", "Delta", "Dickinson",
-  "Gogebic", "Houghton", "Iron", "Keweenaw", "Luce",
-  "Mackinac", "Marquette", "Menominee", "Ontonagon", "Schoolcraft"
-)
-
-#Keep none-MI lakes OR keep counties listed in the UP
-covary <- covary %>% 
-  filter(!str_detect(ws_states, "MI") | lake_county %in% up_counties)
-
-covary %>% 
-  group_by(ws_states) %>% 
-  summarise(n_counties = n_distinct(lake_county))
-#############################################################################
-pred_data <- covary %>% 
-  select(lagos_id = lagoslakeid,
-         ws_focallakewaterarea_ha,
-         ws_lake_arearatio,
-         nlcd_forcon42_pct,
-         nlcd_formix43_pct,
-         nlcd_fordec41_pct,
-         nlcd_wetemerg95_pct,
-         nlcd_wetwood90_pct,
-         ws_lat_decdeg,
-         ws_lon_decdeg)
-rm(covary)
-##############################################################################
-#use scalers to put lakes in original data scale
-pred_data <- pred_data %>% 
-  filter(ws_lake_arearatio < 100) %>% 
-  filter(!is.na(ws_lake_arearatio)) %>%
-  filter(!is.na(nlcd_forcon42_pct)) %>% 
-  rename(lake_area_ha = ws_focallakewaterarea_ha,
-         watershed_lake_area_ratio = ws_lake_arearatio) %>% 
-  mutate(
-    #first, lets provide 0's in our landcover data with a very small number so they can be transfomred to logit scale
-  mutate(across(starts_with("nlcd"),
-                ~ifelse(.x ==0, 0.001, .x))) %>%
-  mutate(across(starts_with("nlcd"),
-                ~ifelse(.x ==100, 0.999, .x))) %>%  
-  #now apply logit transformations to landcover and log to others
-  mutate(logit_wetwood = car::logit(nlcd_wetwood90_pct),
-         logit_wetemerge = car::logit(nlcd_wetemerg95_pct),
-         logit_formix = car::logit(nlcd_formix43_pct),
-         logit_forcon = car::logit(nlcd_forcon42_pct),
-         logit_fordec = car::logit(nlcd_fordec41_pct),
-         log_area = log(lake_area_ha),
-         log_ws_area_ratio = log(watershed_lake_area_ratio))
-  ) %>% 
-  mutate(scaled_log_area = (log_area - lake_scalers$mean_log_area) /lake_scalers$sd_log_area,
-           
-           scaled_logit_wetwood = (logit_wetwood - lake_scalers$mean_logit_wetwood) / lake_scalers$sd_logit_wetwood,
-           
-           scaled_logit_wetemerge = (logit_wetemerge - lake_scalers$mean_logit_wetemerge) / lake_scalers$sd_logit_wetemerge,
-           
-           scaled_logit_formix = (logit_formix - lake_scalers$mean_logit_formix) / lake_scalers$sd_logit_formix,
-           
-           scaled_logit_forcon = (logit_forcon - lake_scalers$mean_logit_forcon) / lake_scalers$sd_logit_forcon,
-           
-           scaled_logit_fordec = (logit_fordec - lake_scalers$mean_logit_fordec) / lake_scalers$sd_logit_fordec,
-           
-           scaled_log_ws_area_ratio = (log_ws_area_ratio - lake_scalers$mean_lw_ratio) / lake_scalers$sd_lw_ratio)
-
-##############################################################################
 #estimate crossing by solving the equation 
-fit <- readRDS(file.path("D:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
 
 #first grab the draws from the model fit
 draws <- as_draws_df(fit)
@@ -2566,7 +2291,7 @@ results <- bind_rows(results) %>%
 #saving results
 # write_csv(results, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "length_crossing_by_lake.csv"))
 
-results <- read_csv(file.path("D:",
+results <- read_csv(file.path("G:",
                               "Shared drives",
                               "Hansen Lab",
                               "RESEARCH PROJECTS",
@@ -2576,14 +2301,10 @@ results <- read_csv(file.path("D:",
                               "length_crossing_by_lake.csv"))
 
 ###########################################################################
-# connect back to lake data
 final_results <- pred_data %>% 
-  left_join(results, by = c("lagos_id")) %>% 
-  left_join(lake_link %>% 
-              select(lagos_id = lagoslakeid,
-                     lake_lat_decdeg,
-                     lake_lon_decdeg), by = c("lagos_id"))
+  left_join(results, by = c("lagos_id")) 
 rm(results)
+
 ###########################################################################
 #average median length across lakes - think about how to deal with lake level vary
 in_sample_lake_spec <- hg.data.loo.mw %>% 
@@ -2609,7 +2330,7 @@ final_results %>%
   ggplot() +
   geom_density(aes(length, fill = in_sample), alpha = .5) +
   facet_wrap(~species)
-#interesting the smallest length (-6.75) was from bone lake in Minnesota, only 1 sample of white sucker which was SUPER high, shifting the random effect, thus we see pike heavily influenced
+#interesting the smallest length (negative) was from bone lake in Minnesota, only 1 sample of white sucker which was SUPER high, shifting the random effect, thus we see pike heavily influenced
 
 #the in sample pike was from Ryan lake in MN St. Louis county with super high measured mercury
 
@@ -2631,8 +2352,6 @@ sum_length <- final_results %>%
                              species == "largemouth_bass" ~ "Largemouth Bass"))
 sum_length
 
-
-
 pred_spec <- tibble(species = c("Walleye",
                              "Northern Pike",
                              "Black Crappie",
@@ -2648,72 +2367,8 @@ pred_spec <- tibble(species = c("Walleye",
                                12,
                                8.1))
 
-ggplot(sum_length, aes(x = reorder(species, mean), y = mean)) +
-  geom_errorbar(
-    aes(ymin = mean - sd, ymax = mean + sd),
-    width = 0
-  ) +
-  geom_point(size = 3) +
-  geom_point(
-    data = pred_spec,
-    aes(y = harvest_length, x = species),
-    shape = 21,
-    fill = "white",
-    size = 3,
-    stroke = 1
-  ) +
-  coord_flip() +
-  labs(
-    y = "Length (Inches)",
-    x = NULL
-  ) +
-  theme_bw()
-#ggsave("region_length_avg.jpg", height = 5, width = 5, dpi = 600)
 
-plot_df <- sum_length %>%
-  left_join(pred_spec, by = "species") %>%
-  mutate(risk = harvest_length > mean)
-
-ggplot(plot_df, aes(y = reorder(species, harvest_length))) +
-  
-  # uncertainty around threshold
-  geom_errorbarh(
-    aes(xmin = mean - sd, xmax = mean + sd),
-    height = 0,
-    size = 0.8
-  ) +
-  
-  # line connecting threshold to harvest (the "risk gap")
-  geom_segment(
-    aes(x = mean, xend = harvest_length, yend = species,
-        color = risk),
-    size = 1.2,
-    alpha = 0.5,show.legend = F
-  ) +
-  
-  # threshold point (mean)
-  geom_point(aes(x = mean), size = 3) +
-  
-  # harvest point
-  geom_point(
-    aes(x = harvest_length),
-    shape = 21,
-    fill = "white",
-    size = 3,
-    stroke = 1
-  ) +
-  
-  labs(
-    x = "Length (Inches)",
-    y = NULL,
-    color = "Higher Risk\n(Harvest > Threshold)"
-  ) +
-  scale_color_manual(values = c("lightblue", "salmon")) +
-  theme_bw()
-#ggsave("region_length_avg_color.jpg", height = 5, width = 5, dpi = 600)
-
-
-#####################better plot######################################
+#plot
 final_results2 <- final_results %>%
   mutate(
     species = case_when(
@@ -2783,6 +2438,7 @@ obs_len <- analysis_total %>%
     )
   )
 
+#how many fish were in the obseved ranges of each species?
 plot_df %>% 
   left_join(obs_len) %>% 
   mutate(ln_check = case_when(length > max_obs_ln ~ "above_obs",
@@ -2803,6 +2459,7 @@ plot_df %>%
   mutate(total = sum(n),
          prop = n/total) 
 
+# creating plotting object of fish in observed range
 plot_df_in_range <- plot_df %>% 
   left_join(obs_len) %>% 
   mutate(ln_check = case_when(length > max_obs_ln ~ "above_obs",
@@ -2810,6 +2467,7 @@ plot_df_in_range <- plot_df %>%
                               TRUE ~ "in_range")) %>% 
   filter(ln_check == "in_range")
 
+#summary lengths within observed range
 plot_df_in_range %>% 
   group_by(species) %>% 
   summarise(median = median(length),
@@ -2818,28 +2476,22 @@ plot_df_in_range %>%
 plot_df_in_range$species <- factor(plot_df_in_range$species, levels = species_order)
 pred_spec$species <- factor(pred_spec$species, levels = species_order)
 
+# difference between harvest length and length crossing
+plot_df_in_range <- plot_df_in_range %>% 
+  mutate(length_diff = length - harvest_length)
+
 ggplot(plot_df_in_range,
        aes(
-         x = species,
-         y = length
+         y = species,
+         x = length_diff
        )) +
   
   # raw lake points
   geom_jitter(
     aes(color = risk),
-    width = 0.05,
+    height = 0.05,
     alpha = 0.2,
     size = 1
-  ) +
-  
-  # harvest marker
-  geom_point(
-    data = pred_spec,
-    aes(x = species, y = harvest_length),
-    shape = 124,
-    size = 12,
-    color = "black",
-    inherit.aes = FALSE
   ) +
   
   # one-sided violin
@@ -2850,8 +2502,7 @@ ggplot(plot_df_in_range,
     color = "black",
     fill = NA
   ) +
-  
-  coord_flip() +
+  geom_vline(xintercept = 0, linetype = "dashed") +
   
   scale_color_manual(
     values = c(
@@ -2862,8 +2513,8 @@ ggplot(plot_df_in_range,
   
   
   labs(
-    x = NULL,
-    y = "Length (in) where fish exceed 0.22 ppm Hg",
+    y = NULL,
+    x = "Difference of Harvestable Fish Length (in) and Length at 0.22 (ppm)",
     fill = NULL,
     color = NULL
   ) +
@@ -2873,70 +2524,8 @@ ggplot(plot_df_in_range,
     legend.position = "none",
     panel.grid.minor = element_blank()
   )
-#ggsave("harvest_length_violin.jpg", height = 5, width = 5, dpi = 600)
 
-##########################################################################
-lake_sf <- final_results %>%
-  st_as_sf(coords = c("lake_lon_decdeg", "lake_lat_decdeg"), crs = 4326)
-
-# making map
-mn_wi <- st_as_sf(map("state", plot = FALSE, fill = TRUE)) %>%
-  filter(ID %in% c("minnesota", "wisconsin"))
-
-#only the up
-sf_use_s2(F)
-up_counties <- c(
-  "alger", "baraga", "chippewa", "delta", "dickinson",
-  "gogebic", "houghton", "iron", "keweenaw", "luce",
-  "mackinac", "marquette", "menominee", "ontonagon", "schoolcraft"
-)
-
-upper_mi <- st_as_sf(
-  map(
-    "county",
-    regions = paste0("michigan,", up_counties),
-    plot = FALSE,
-    fill = TRUE
-  )
-) %>%
-  st_union() %>%
-  st_as_sf() %>% 
-  rename(geom = x) %>% 
-  mutate(ID = "michigan")
-sf_use_s2(T)
-states <- bind_rows(upper_mi, mn_wi)
-rm(mn_wi, upper_mi)
-
-
-lake_sf <- lake_sf %>% 
-  mutate(species = case_when(species == "white_sucker" ~ "White Sucker",
-                             species == "northern_pike" ~ "Northern Pike",
-                             species == "bluegill" ~ "Bluegill",
-                             species == "black_crappie" ~ "Black Crappie",
-                             species == "walleye" ~ "Walleye",
-                             species == "yellow_perch" ~ "Yellow Perch",
-                             species == "largemouth_bass" ~ "Largemouth Bass"))
-
-ggplot() +
-  geom_sf(data = states, fill = "white", color = "black") +
-  geom_sf(
-    data = lake_sf,
-    aes(
-      color = length,
-    ),
-    alpha = 0.2,
-    size = 0.5
-  ) +
-  facet_wrap(~ species) +
-  scale_color_viridis_c(option = "plasma",
-                        name = "Length (inches)",
-                        direction = -1) +
-  theme_minimal() +
-  theme(legend.position = c(.6, .1),
-        axis.text.x = element_text(angle = 30, hjust = 1))
-#ggsave("length_threshold_map.jpg", height = 5, width = 5, dpi = 600)
-
-rm(lake_sf, final_results, lagos_watershed_lulc)
+rm(final_results, in_sample_lake_spec, obs_len, plot_df, plot_df_in_range, sum_length, species_order, pred_data)
 ```
 
 
@@ -3057,6 +2646,56 @@ mw_hg_prep %>%
             prop_comp = comp_sample/total_fish,
             prop_ind = ind_record/total_fish)
 
+# we we have multi composite samples in a lake-year?
+mw_hg_prep %>% 
+  filter(num_fish_in_sample > 1) %>% 
+  group_by(lagos_id, species, year) %>% 
+  summarise(
+    n_composites = n(),
+    .groups = "drop"
+  ) %>% 
+  ggplot(aes(x = n_composites)) +
+  geom_histogram(binwidth = 1, boundary = 0.5) +
+  facet_wrap(~species) +
+  scale_x_continuous(breaks = scales::pretty_breaks()) +
+  labs(
+    x = "Number of composite samples per lake–species–year",
+    y = "Number of lake–species–years"
+  ) +
+  theme_bw()
+
+mw_hg_prep %>% 
+  filter(num_fish_in_sample > 1) %>% 
+  group_by(lagos_id, species, year) %>% 
+  summarise(
+    n_composites = n(),
+    .groups = "drop"
+  ) %>% 
+  group_by(n_composites) %>% 
+  count() %>%
+  mutate(over_under = case_when(n_composites > 1 ~ "over_1",
+                                TRUE ~ "1")) %>% 
+  group_by(over_under) %>% 
+  summarise(total = sum(n)) %>% 
+  mutate(total_total = sum(total),
+         prop = total/total_total)
+
+
+# how many fish generally within each composite
+mw_hg_prep %>% 
+  filter(num_fish_in_sample > 1) %>% 
+  group_by(species, num_fish_in_sample) %>% 
+  summarise(n = n()) %>% 
+  ggplot() +
+  geom_histogram(aes(num_fish_in_sample)) +
+  facet_wrap(~species)
+
+mw_hg_prep %>% 
+  filter(num_fish_in_sample > 1) %>% 
+  group_by(species) %>% 
+  summarise(min = min(num_fish_in_sample),
+            mean = mean(num_fish_in_sample),
+            max = max(num_fish_in_sample))
 
 
 #sample types
