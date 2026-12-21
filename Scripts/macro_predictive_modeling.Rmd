@@ -298,7 +298,7 @@ left_out_scaled <- left_out_scaled %>%
 ```
 *We loose spec-lake combos in the training data (hg.data.loo.mw) when trimming for scaled length*
 
-# Add lake OOS classification 
+# add lake OOS classification 
 ```{r}
 # pull all of the lakes in the training data set
 train_lakes <- unique(hg.data.loo.mw$lagos_id)
@@ -498,7 +498,7 @@ rm(priors)
 
 # saved model fit
 ```{r}
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
+fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out_mv.rds"))
 ```
 
 # inspection of model fit
@@ -563,23 +563,30 @@ rm(resid_summary, dat_diag)
 # covarite plot
 *needs updating with new model, add correlation plot*
 ```{r}
-# read in model fit
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out.rds"))
-
 coef_df <- as.data.frame(fixef(fit)) %>%
   rownames_to_column("term")
 
 coef_df2 <- coef_df %>%
   filter(
-    str_detect(term, "scaled_"),
+    str_detect(term, "^scaled_"),
     !str_detect(term, ":"),
     term != "scaled_length"
+  ) %>% 
+  mutate(
+    term_label = case_when(term == "scaled_logit_wetwood" ~ "Wetland Cover",
+                           term == "scaled_logit_wetemerge" ~ "Wetland Emergent cover",
+                           term == "scaled_logit_formix" ~ "Forest-mixed cover",
+                           term == "scaled_logit_forcon" ~ "Forest-coniferous cover",
+                            term == "scaled_logit_fordec" ~ "Forest-deciduous cover",
+                            term == "scaled_log_ws_area_ratio" ~ "Watershed-to-lake area ratio",
+                            term == "scaled_log_area" ~ "Lake area"
+    )
   )
 
 p_cov <- ggplot(coef_df2,
        aes(
          x = Estimate,
-         y = reorder(term, Estimate)
+         y = reorder(term_label, Estimate)
        )) +
   
   geom_vline(
@@ -704,8 +711,186 @@ p_species <- ggplot(
 p_cov / p_species +
   plot_layout(heights = c(1,1.1))
 #ggsave("beta_plot.jpg", height = 5, width = 5, dpi = 600)
+
+rm(coef_df, coef_df2, draws, species_slopes, p_cov, p_species, plot_df)
 ```
 
+# plotting the random effect/correlations
+```{r}
+# ------------------------------------------------------------
+# 1. Species names and display labels
+# ------------------------------------------------------------
+
+species_names <- c(
+  "black_crappie",
+  "bluegill",
+  "largemouth_bass",
+  "northern_pike",
+  "walleye",
+  "white_sucker",
+  "yellow_perch"
+)
+
+species_labels <- c(
+  black_crappie = "Black crappie",
+  bluegill = "Bluegill",
+  largemouth_bass = "Largemouth bass",
+  northern_pike = "Northern pike",
+  walleye = "Walleye",
+  white_sucker = "White sucker",
+  yellow_perch = "Yellow perch"
+)
+
+# ------------------------------------------------------------
+# 2. Extract and summarize species-specific lake-level SDs
+# ------------------------------------------------------------
+
+sd_parameters <- paste0(
+  "sd_lagos_id__species",
+  species_names
+)
+
+re_sd <- fit %>%
+  spread_draws(!!!syms(sd_parameters)) %>%
+  pivot_longer(
+    cols = all_of(sd_parameters),
+    names_to = "parameter",
+    values_to = "sd"
+  ) %>%
+  mutate(
+    species = str_remove(parameter, "sd_lagos_id__species"),
+    species = recode(species, !!!species_labels)
+  ) %>%
+  group_by(species) %>%
+  summarise(
+    median = median(sd),
+    lower = quantile(sd, 0.025),
+    upper = quantile(sd, 0.975),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    species = factor(species, levels = rev(species_labels))
+  )
+
+p_sd <- ggplot(re_sd, aes(x = median, y = species)) +
+  geom_errorbar(
+    aes(xmin = lower, xmax = upper),
+    orientation = "y",
+    width = 0.2,
+    linewidth = 0.7
+  ) +
+  geom_point(size = 2.8) +
+  labs(
+    x = "Among-lake SD (log Hg concentration)",
+    y = NULL,
+    title = "A. Lake-level variation by species"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.y = element_text(color = "black")
+  )
+
+# ------------------------------------------------------------
+# 3. Extract and summarize pairwise species correlations
+# ------------------------------------------------------------
+
+cor_parameters <- names(posterior::as_draws_df(fit)) %>%
+  keep(~ str_detect(.x, "^cor_lagos_id__species"))
+
+re_cor <- fit %>%
+  spread_draws(!!!syms(cor_parameters)) %>%
+  pivot_longer(
+    cols = all_of(cor_parameters),
+    names_to = "parameter",
+    values_to = "correlation"
+  ) %>%
+  mutate(
+    pair = str_remove(parameter, "^cor_lagos_id__species"),
+    species1 = map_chr(
+      pair,
+      ~ str_extract(
+        .x,
+        paste0("^(", paste(species_names, collapse = "|"), ")")
+      )
+    ),
+    species2 = map_chr(
+      pair,
+      ~ str_extract(
+        .x,
+        paste0("(?<=__species)(", paste(species_names, collapse = "|"), ")$")
+      )
+    ),
+    species1 = recode(species1, !!!species_labels),
+    species2 = recode(species2, !!!species_labels)
+  ) %>%
+  group_by(species1, species2) %>%
+  summarise(
+    median = median(correlation),
+    lower = quantile(correlation, 0.025),
+    upper = quantile(correlation, 0.975),
+    .groups = "drop"
+  )
+
+# Add reverse pairs to make a symmetric correlation matrix
+cor_plot_data <- bind_rows(
+  re_cor,
+  re_cor %>%
+    transmute(
+      species1 = species2,
+      species2 = species1,
+      median,
+      lower,
+      upper
+    )
+) %>%
+  mutate(
+    species1 = factor(species1, levels = species_labels),
+    species2 = factor(species2, levels = species_labels)
+  )
+
+p_cor <- ggplot(
+  cor_plot_data,
+  aes(x = species1, y = species2, fill = median)
+) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  geom_text(
+    aes(label = sprintf("%.2f", median)),
+    size = 3.2
+  ) +
+  scale_fill_gradient2(
+    low = "#B2182B",
+    mid = "white",
+    high = "#2166AC",
+    midpoint = 0,
+    limits = c(-1, 1),
+    name = "Correlation"
+  ) +
+  coord_fixed() +
+  labs(
+    title = "B. Correlation among species' lake effects",
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1,
+      color = "black"
+    ),
+    axis.text.y = element_text(color = "black"),
+    panel.grid = element_blank()
+  )
+
+# ------------------------------------------------------------
+# 4. Combine panels
+# ------------------------------------------------------------
+
+p_sd + p_cor +
+  plot_layout(widths = c(1, 1.7))
+```
 
 
 # predicitons for out of sample fish
@@ -714,9 +899,9 @@ p_cov / p_species +
 # predictions <- left_out_scaled %>% 
 #   add_predicted_draws(fit, ndraws = 500, allow_new_levels = T)
 
-# write_csv(predictions, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mw.csv"))
+# write_csv(predictions, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mv.csv"))
 
-predictions <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mw.csv"))
+predictions <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mv.csv"))
 rm(fit)
 ```
 
