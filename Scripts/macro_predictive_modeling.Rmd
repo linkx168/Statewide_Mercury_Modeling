@@ -492,7 +492,7 @@ rm(priors)
 
 # saved model fit
 ```{r}
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out_mv.rds"))
+fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Final Analysis", "mw_random_leave_out_mv.rds"))
 ```
 
 # inspection of model fit
@@ -702,7 +702,8 @@ p_species <- ggplot(
   )
 
 p_cov / p_species +
-  plot_layout(heights = c(1,1.1))
+  plot_layout(heights = c(1,1.1)) +
+  plot_annotation(tag_levels = "A")
 #ggsave("beta_plot.jpg", height = 5, width = 5, dpi = 600)
 
 rm(coef_df, coef_df2, draws, species_slopes, p_cov, p_species, plot_df)
