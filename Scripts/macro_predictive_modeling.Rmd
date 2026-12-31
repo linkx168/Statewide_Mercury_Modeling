@@ -528,6 +528,27 @@ ggplot(dat_diag, aes(x = scaled_length, y = resid_log)) +
   theme_bw()
 #ggsave("res_length_plot.jpg")
 
+ggplot(dat_diag, aes(x = log_hgppm, y = resid_log)) +
+  geom_hline(yintercept = 0, linetype = "dashed",
+             color = "gray40") +
+  geom_point(alpha = 0.12, size = 0.5) +
+  geom_smooth(method = "loess", se = TRUE,
+              color = "red", linewidth = 0.8) +
+  facet_wrap(~ species, scales = "free") +
+  theme_bw()
+
+ggplot(dat_diag %>% 
+         filter(log_hgppm >= -3 & log_hgppm <= 0), aes(x = log_hgppm, y = resid_log)) +
+  geom_hline(yintercept = 0, linetype = "dashed",
+             color = "gray40") +
+  geom_point(alpha = 0.12, size = 0.5) +
+  geom_smooth(method = "loess", se = TRUE,
+              color = "red", linewidth = 0.8) +
+  facet_wrap(~ species, scales = "free") +
+  theme_bw()
+
+
+
 resid_summary <- dat_diag %>%
   group_by(species) %>%
   mutate(length_group = ntile(scaled_length, 10)) %>%
@@ -551,6 +572,7 @@ ggplot(resid_summary,
     title = "Residual SD across fish length groups"
   ) +
   theme_bw()
+
 rm(resid_summary, dat_diag)
 ```
 
