@@ -492,7 +492,7 @@ rm(priors)
 
 # saved model fit
 ```{r}
-fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output", "mw_random_leave_out_mv.rds"))
+fit <- readRDS(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Final Analysis", "mw_random_leave_out_mv.rds"))
 ```
 
 # inspection of model fit
@@ -1021,7 +1021,7 @@ rm(sd_order,
 
 # write_csv(predictions, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mv.csv"))
 
-predictions <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mv.csv"))
+predictions <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Final Analysis",  "predictions_left_out_mv.csv"))
 rm(fit)
 ```
 
@@ -1080,9 +1080,55 @@ fish_eval %>%
   summarise(
     n_fish = n(),
     MAE = mean(abs_error),
+    sd_MAE = sd(abs_error),
     RMSE = sqrt(mean(squared_error)),
     coverage_95 = mean(covered_95),
     mean_width_95 = mean(interval_width_95),
+    sd_mean_width_95 = sd(interval_width_95),
+    .groups = "drop"
+  ) %>% 
+  print(n = nrow(.))
+
+# OOS
+fish_eval %>%
+  group_by(lake_status) %>% 
+  summarise(
+    n_fish = n(),
+    MAE = mean(abs_error),
+    sd_MAE = sd(abs_error),
+    RMSE = sqrt(mean(squared_error)),
+    coverage_95 = mean(covered_95),
+    mean_width_95 = mean(interval_width_95),
+    sd_mean_width_95 = sd(interval_width_95),
+    .groups = "drop"
+  ) %>% 
+  print(n = nrow(.))
+
+#species
+fish_eval %>%
+  group_by(species) %>% 
+  summarise(
+    n_fish = n(),
+    MAE = mean(abs_error),
+    sd_MAE = sd(abs_error),
+    RMSE = sqrt(mean(squared_error)),
+    coverage_95 = mean(covered_95),
+    mean_width_95 = mean(interval_width_95),
+    sd_mean_width_95 = sd(interval_width_95),
+    .groups = "drop"
+  ) %>% 
+  print(n = nrow(.))
+
+fish_eval %>%
+  group_by(size_group) %>% 
+  summarise(
+    n_fish = n(),
+    MAE = mean(abs_error),
+    sd_MAE = sd(abs_error),
+    RMSE = sqrt(mean(squared_error)),
+    coverage_95 = mean(covered_95),
+    mean_width_95 = mean(interval_width_95),
+    sd_mean_width_95 = sd(interval_width_95),
     .groups = "drop"
   ) %>% 
   print(n = nrow(.))
