@@ -920,8 +920,9 @@ p_cor <- ggplot(
         )
       )
     ),
-    size = 2.5,
-    lineheight = 1.0
+    size = 2.75,
+    lineheight = 1.0,
+    color = "white"
   ) +
   scale_x_discrete(
     position = "top",
@@ -1019,11 +1020,11 @@ rm(sd_order,
 #     allow_new_levels = TRUE,
 #     sample_new_levels = "gaussian"
 #   )
+rm(fit)
 
 # write_csv(predictions, file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Random Model Final Output",  "predictions_left_out_mv.csv"))
 
 predictions <- read_csv(file.path("G:", "Shared drives", "Hansen Lab", "RESEARCH PROJECTS", "Statewide mercury modeling", "Predictive Modeling", "Final Analysis",  "predictions_left_out_mv.csv"))
-rm(fit)
 ```
 
 # Overall Out of Sample Metrics
@@ -1084,7 +1085,7 @@ fish_eval %>%
     sd_MAE = sd(abs_error),
     RMSE = sqrt(mean(squared_error)),
     coverage_95 = mean(covered_95),
-    mean_width_95 = mean(interval_width_95),
+    median_width_95 = median(interval_width_95),
     sd_mean_width_95 = sd(interval_width_95),
     .groups = "drop"
   ) %>% 
@@ -1099,7 +1100,7 @@ fish_eval %>%
     sd_MAE = sd(abs_error),
     RMSE = sqrt(mean(squared_error)),
     coverage_95 = mean(covered_95),
-    mean_width_95 = mean(interval_width_95),
+    median_width_95 = median(interval_width_95),
     sd_mean_width_95 = sd(interval_width_95),
     .groups = "drop"
   ) %>% 
@@ -1114,10 +1115,11 @@ fish_eval %>%
     sd_MAE = sd(abs_error),
     RMSE = sqrt(mean(squared_error)),
     coverage_95 = mean(covered_95),
-    mean_width_95 = mean(interval_width_95),
+    median_width_95 = median(interval_width_95),
     sd_mean_width_95 = sd(interval_width_95),
     .groups = "drop"
   ) %>% 
+  arrange(MAE) %>% 
   print(n = nrow(.))
 
 fish_eval %>%
@@ -1128,7 +1130,7 @@ fish_eval %>%
     sd_MAE = sd(abs_error),
     RMSE = sqrt(mean(squared_error)),
     coverage_95 = mean(covered_95),
-    mean_width_95 = mean(interval_width_95),
+    median_width_95 = median(interval_width_95),
     sd_mean_width_95 = sd(interval_width_95),
     .groups = "drop"
   ) %>% 
@@ -1266,9 +1268,6 @@ ggplot(
 ```
 
 
-*I updated the OOS metrics between to include both species and OSS type, it still needs help 12/30*
-It is currently hard to track species, consider different placement of sample size text, better color scheme (single color light to dark?)
-
 # Out of Sample Pred Metrics plot
 ```{r}
 #lets create size bins - exploring first on the left out data
@@ -1313,20 +1312,10 @@ left_out_scaled %>%
   arrange(species, size_group) %>% 
   print(n = nrow(.))
 
-
-#by fish size grouping
-fish_eval %>%   
-  group_by(size_group) %>%
-  summarise(
-    n_fish = n(),
-    MAE = mean(abs_error),
-    RMSE = sqrt(mean(squared_error)),
-    coverage_95 = mean(covered_95),
-    mean_width_95 = mean(interval_width_95),
-    .groups = "drop"
-  ) %>% 
-  print(n = nrow(.))
-
+fish_eval %>% 
+  ggplot() +
+  geom_density(aes(interval_width_95), alpha = .5) +
+  facet_wrap(~species)
 
 # Desired species order
 species_order <- c(
@@ -1349,10 +1338,9 @@ species_labels <- c(
   bluegill = "Bluegill"
 )
 
-
-# Summarize predictive metrics
+# simple, final plot
 metric_summary <- fish_eval %>%
-  group_by(lake_status, species, size_group) %>%
+  group_by(lake_status, species) %>%
   summarise(
     # Number of fish
     n = sum(!is.na(hg_ppm)),
@@ -1379,11 +1367,7 @@ metric_summary <- fish_eval %>%
     species = dplyr::recode(species, !!!species_labels),
     species = factor(
       species,
-      levels = rev(unname(species_labels[species_order]))
-    ),
-    size_group = factor(
-      size_group,
-      levels = c("Small", "Medium", "Large")
+      levels = unname(species_labels[species_order])
     ),
     lake_status = factor(
       lake_status,
@@ -1392,13 +1376,11 @@ metric_summary <- fish_eval %>%
     n_label = paste0("n = ", n)
   )
 
-
-# Reshape metrics into long format for plotting
 plot_data <- bind_rows(
 
   metric_summary %>%
     transmute(
-      lake_status, species, size_group,
+      lake_status, species,
       metric = "Predictive coverage",
       estimate = coverage,
       lower = NA_real_,
@@ -1407,7 +1389,7 @@ plot_data <- bind_rows(
 
   metric_summary %>%
     transmute(
-      lake_status, species, size_group,
+      lake_status, species,
       metric = "Interval width",
       estimate = width_median,
       lower = width_lower,
@@ -1416,7 +1398,7 @@ plot_data <- bind_rows(
 
   metric_summary %>%
     transmute(
-      lake_status, species, size_group,
+      lake_status, species,
       metric = "Mean absolute error",
       estimate = mae,
       lower = mae_lower,
@@ -1425,7 +1407,7 @@ plot_data <- bind_rows(
 
   metric_summary %>%
     transmute(
-      lake_status, species, size_group,
+      lake_status, species,
       metric = "RMSE",
       estimate = rmse,
       lower = NA_real_,
@@ -1446,85 +1428,23 @@ plot_data <- bind_rows(
     )
   )
 
-
-# Define desired dodge order:
-# Small (Partial, Complete), Medium (Partial, Complete), Large (Partial, Complete)
-
-dodge_levels <- c(
-  "Small_Partial OOS",
-  "Small_Complete OOS",
-  "Medium_Partial OOS",
-  "Medium_Complete OOS",
-  "Large_Partial OOS",
-  "Large_Complete OOS"
-)
-
-# Add grouping variable to plotting data
-plot_data <- plot_data %>%
-  mutate(
-    dodge_group = factor(
-      paste(size_group, lake_status, sep = "_"),
-      levels = dodge_levels
-    )
-  )
-
-
-# Create figure
-p_metrics <- ggplot(
+ggplot(
   plot_data,
   aes(
+    y = lake_status,
     x = estimate,
-    y = species,
-    color = size_group,
-    shape = lake_status,
-    group = dodge_group
+    color = lake_status
   )
 ) +
-
-  # Error bars for interval width and MAE
   geom_errorbar(
     aes(xmin = lower, xmax = upper),
-    orientation = "y",
-    position = position_dodge(width = 0.9),
     width = 0,
     linewidth = 0.7,
     na.rm = TRUE
   ) +
-
-  # Metric estimates
   geom_point(
-    position = position_dodge(width = 0.9),
     size = 2.5
   ) +
-
-  # Sample size labels in coverage panel only
-  geom_text(
-    data = metric_summary %>%
-      mutate(
-        metric = factor(
-          "Predictive coverage",
-          levels = levels(plot_data$metric)
-        ),
-        dodge_group = factor(
-          paste(size_group, lake_status, sep = "_"),
-          levels = dodge_levels
-        )
-      ),
-    aes(
-      x = 0,
-      y = species,
-      label = n_label,
-      color = size_group,
-      group = dodge_group
-    ),
-    position = position_dodge(width = 0.9),
-    hjust = 0.1,
-    size = 2.8,
-    show.legend = FALSE,
-    inherit.aes = FALSE
-  ) +
-
-  # 95% predictive coverage reference line
   geom_vline(
     data = data.frame(
       metric = factor(
@@ -1538,48 +1458,24 @@ p_metrics <- ggplot(
     linewidth = 0.6,
     inherit.aes = FALSE
   ) +
-
-  # Facet by metric only
   facet_grid(
-    . ~ metric,
+    species ~ metric,
     scales = "free_x"
   ) +
-
-  scale_color_manual(
-    values = c(
-      "Small" = "#377EB8",
-      "Medium" = "#E69F00",
-      "Large" = "#009E73"
+  ggh4x::facetted_pos_scales(
+    x = list(
+      metric == "Interval width" ~ scale_x_continuous(limits = c(0, NA))
     )
   ) +
-
-  scale_shape_manual(
-    values = c(
-      "Partial OOS" = 16,
-      "Complete OOS" = 17
-    )
-  ) +
-
-  labs(
-    x = NULL,
-    y = NULL,
-    color = "Fish size",
-    shape = "Validation scenario"
-  ) +
-
+  labs(x = NULL, y = NULL) +
+  guides(color = "none") +
   theme_classic(base_size = 12) +
-
   theme(
     strip.background = element_blank(),
-    strip.text = element_text(face = "bold"),
-    axis.text.y = element_text(color = "black"),
-    axis.text.x = element_text(color = "black"),
-    legend.position = "bottom",
+    strip.text = element_text(face = "bold", size = 8),
+    axis.text = element_text(color = "black"),
     panel.spacing = unit(1.2, "lines")
   )
-
-p_metrics
-
 ggsave("pred_metrics.jpg", height = 7, width = 9, dpi = 600)
 
 rm(species_labels,
@@ -2487,9 +2383,14 @@ crossing_summary <- bind_rows(crossing_results) %>%
     )
   )
 rm(crossing_results)
-write_csv(crossing_summary, "crossing_summary.csv")
+#write_csv(crossing_summary, "crossing_summary.csv")
 
+crossing_summary <- read_csv("crossing_summary.csv")
 glimpse(crossing_summary)
+
+crossing_summary %>% 
+  group_by(species) %>% 
+  summarise(med_ln = median(length_median))
 
 #creating plot
 # Harvestable lengths (inches)
@@ -2588,6 +2489,16 @@ plot_df_in_range$species <- factor(
   plot_df_in_range$species,
   levels = species_order
 )
+
+plot_df %>% 
+  group_by(species) %>% 
+  summarise(ln_cross = median(length_median),
+            sum_above = sum(length_median >= harvest_length),
+            sum_below = sum(length_median < harvest_length),
+            n = n()) %>%
+  mutate(prop_below = sum_below/ n,
+         prop_above = sum_above/n) %>% 
+  arrange(prop_above)
 
 ggplot(
   plot_df_in_range,
@@ -3171,4 +3082,234 @@ analysis_total %>%
   ungroup() %>% 
   mutate(total = sum(n),
          prop = n/total)
+
+# Summarize predictive metrics
+metric_summary <- fish_eval %>%
+  group_by(lake_status, species, size_group) %>%
+  summarise(
+    # Number of fish
+    n = sum(!is.na(hg_ppm)),
+
+    # Predictive coverage
+    coverage = mean(covered_95, na.rm = TRUE) * 100,
+
+    # Predictive interval width
+    width_median = median(interval_width_95, na.rm = TRUE),
+    width_lower = quantile(interval_width_95, 0.25, na.rm = TRUE),
+    width_upper = quantile(interval_width_95, 0.75, na.rm = TRUE),
+
+    # Mean absolute error
+    mae = mean(abs_error, na.rm = TRUE),
+    mae_lower = mae - sd(abs_error, na.rm = TRUE),
+    mae_upper = mae + sd(abs_error, na.rm = TRUE),
+
+    # Root mean squared error
+    rmse = sqrt(mean(squared_error, na.rm = TRUE)),
+
+    .groups = "drop"
+  ) %>%
+  mutate(
+    species = dplyr::recode(species, !!!species_labels),
+    species = factor(
+      species,
+      levels = rev(unname(species_labels[species_order]))
+    ),
+    size_group = factor(
+      size_group,
+      levels = c("Small", "Medium", "Large")
+    ),
+    lake_status = factor(
+      lake_status,
+      levels = c("Partial OOS", "Complete OOS")
+    ),
+    n_label = paste0("n = ", n)
+  )
+
+
+# Reshape metrics into long format for plotting
+plot_data <- bind_rows(
+
+  metric_summary %>%
+    transmute(
+      lake_status, species, size_group,
+      metric = "Predictive coverage",
+      estimate = coverage,
+      lower = NA_real_,
+      upper = NA_real_
+    ),
+
+  metric_summary %>%
+    transmute(
+      lake_status, species, size_group,
+      metric = "Interval width",
+      estimate = width_median,
+      lower = width_lower,
+      upper = width_upper
+    ),
+
+  metric_summary %>%
+    transmute(
+      lake_status, species, size_group,
+      metric = "Mean absolute error",
+      estimate = mae,
+      lower = mae_lower,
+      upper = mae_upper
+    ),
+
+  metric_summary %>%
+    transmute(
+      lake_status, species, size_group,
+      metric = "RMSE",
+      estimate = rmse,
+      lower = NA_real_,
+      upper = NA_real_
+    )
+
+) %>%
+  mutate(
+    metric = factor(
+      metric,
+      levels = c(
+        "Sample size",
+        "Predictive coverage",
+        "Interval width",
+        "Mean absolute error",
+        "RMSE"
+      )
+    )
+  )
+
+
+# Define desired dodge order:
+# Small (Partial, Complete), Medium (Partial, Complete), Large (Partial, Complete)
+
+dodge_levels <- c(
+  "Small_Partial OOS",
+  "Small_Complete OOS",
+  "Medium_Partial OOS",
+  "Medium_Complete OOS",
+  "Large_Partial OOS",
+  "Large_Complete OOS"
+)
+
+# Add grouping variable to plotting data
+plot_data <- plot_data %>%
+  mutate(
+    dodge_group = factor(
+      paste(size_group, lake_status, sep = "_"),
+      levels = dodge_levels
+    )
+  )
+
+
+# Create figure
+p_metrics <- ggplot(
+  plot_data,
+  aes(
+    x = estimate,
+    y = species,
+    color = size_group,
+    shape = lake_status,
+    group = dodge_group
+  )
+) +
+
+  # Error bars for interval width and MAE
+  geom_errorbar(
+    aes(xmin = lower, xmax = upper),
+    orientation = "y",
+    position = position_dodge(width = 0.9),
+    width = 0,
+    linewidth = 0.7,
+    na.rm = TRUE
+  ) +
+
+  # Metric estimates
+  geom_point(
+    position = position_dodge(width = 0.9),
+    size = 2.5
+  ) +
+
+  # Sample size labels in coverage panel only
+  geom_text(
+    data = metric_summary %>%
+      mutate(
+        metric = factor(
+          "Predictive coverage",
+          levels = levels(plot_data$metric)
+        ),
+        dodge_group = factor(
+          paste(size_group, lake_status, sep = "_"),
+          levels = dodge_levels
+        )
+      ),
+    aes(
+      x = 0,
+      y = species,
+      label = n_label,
+      color = size_group,
+      group = dodge_group
+    ),
+    position = position_dodge(width = 0.9),
+    hjust = 0.1,
+    size = 2.8,
+    show.legend = FALSE,
+    inherit.aes = FALSE
+  ) +
+
+  # 95% predictive coverage reference line
+  geom_vline(
+    data = data.frame(
+      metric = factor(
+        "Predictive coverage",
+        levels = levels(plot_data$metric)
+      )
+    ),
+    aes(xintercept = 95),
+    linetype = "dashed",
+    color = "black",
+    linewidth = 0.6,
+    inherit.aes = FALSE
+  ) +
+
+  # Facet by metric only
+  facet_grid(
+    . ~ metric,
+    scales = "free_x"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Small" = "#377EB8",
+      "Medium" = "#E69F00",
+      "Large" = "#009E73"
+    )
+  ) +
+
+  scale_shape_manual(
+    values = c(
+      "Partial OOS" = 16,
+      "Complete OOS" = 17
+    )
+  ) +
+
+  labs(
+    x = NULL,
+    y = NULL,
+    color = "Fish size",
+    shape = "Validation scenario"
+  ) +
+
+  theme_classic(base_size = 12) +
+
+  theme(
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold"),
+    axis.text.y = element_text(color = "black"),
+    axis.text.x = element_text(color = "black"),
+    legend.position = "bottom",
+    panel.spacing = unit(1.2, "lines")
+  )
+
+p_metrics
 ```
